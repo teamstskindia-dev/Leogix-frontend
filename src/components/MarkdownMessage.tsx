@@ -3,7 +3,7 @@
 import React from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { FileText, Code2, PanelRightOpen } from 'lucide-react';
+import { FileText, Code2, PanelRightOpen, Image as ImageIcon } from 'lucide-react';
 import { CodeArtifact } from '@/types';
 import { CopyButton } from './CopyButton';
 import { highlightCode } from '@/utils/highlight';
@@ -121,6 +121,31 @@ function baseComponents(
       </ol>
     ),
     li: ({ children }) => <li className="pl-1 leading-7 [&>ul]:my-1.5 [&>ol]:my-1.5 [&>p]:my-1">{children}</li>,
+    // Images in AI replies are never loaded automatically: models can invent URLs (broken
+    // images) and remote images can track viewers. Show a clearly labelled link instead.
+    img: ({ src, alt }) => {
+      const url = typeof src === 'string' ? src : '';
+      let host = '';
+      try {
+        host = /^https?:\/\//i.test(url) ? new URL(url).hostname : '';
+      } catch {}
+      const label = alt?.trim() || 'Image';
+      return host ? (
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer nofollow"
+          className="inline-flex items-center gap-1.5 max-w-full px-2.5 py-1 rounded-lg border border-gray-200 dark:border-zinc-700 text-sm text-gray-700 dark:text-zinc-300 hover:bg-gray-50 dark:hover:bg-zinc-800 no-underline align-middle"
+          title={url}
+        >
+          <ImageIcon className="w-4 h-4 shrink-0 text-gray-400" />
+          <span className="truncate">{label}</span>
+          <span className="shrink-0 text-xs text-gray-400">· {host}</span>
+        </a>
+      ) : (
+        <span className="italic text-gray-500 dark:text-zinc-400">[{label}]</span>
+      );
+    },
     a: ({ href, children }) => (
       <a
         href={href}
@@ -179,7 +204,7 @@ function baseComponents(
 }
 
 const MarkdownBody: React.FC<MarkdownMessageProps> = ({ content, artifacts, onOpenArtifact }) => (
-  <div className="text-base text-gray-800 dark:text-zinc-200 break-words">
+  <div className="text-base text-gray-800 dark:text-zinc-200 wrap-break-word">
     <ReactMarkdown remarkPlugins={[remarkGfm]} components={baseComponents(artifacts, onOpenArtifact)}>
       {content}
     </ReactMarkdown>
