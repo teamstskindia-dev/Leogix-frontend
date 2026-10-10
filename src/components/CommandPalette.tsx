@@ -12,7 +12,6 @@ import {
   Moon,
 } from 'lucide-react';
 import { AIModel, AppMode } from '@/types';
-import { AI_MODELS } from '@/data/mockData';
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -33,7 +32,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onNewSession,
   onToggleArtifactPanel,
   onOpenSettings,
-  onSelectModel,
   theme,
   onToggleTheme,
 }) => {

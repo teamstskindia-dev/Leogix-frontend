@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server';
-import { BACKEND_URL, backendHeaders, readBackendError, unreachable } from '../../_lib/backend';
+import { BACKEND_URL, backendHeaders, errorResponse, unreachable } from '../../_lib/backend';
 import { buildChatPayload } from '../../_lib/chat-payload';
+
+// Long answers from thinking models can stream for minutes. Platforms like Vercel cut route
+// handlers off at their default duration, so allow up to 5 minutes here.
+export const maxDuration = 300;
 
 export async function POST(req: Request) {
   try {
@@ -17,18 +21,9 @@ export async function POST(req: Request) {
       signal: req.signal,
     });
 
-    if (backendRes.status === 429) {
-      return NextResponse.json(
-        { error: "You're sending messages too quickly. Please wait a moment." },
-        { status: 429 },
-      );
-    }
     if (!backendRes.ok || !backendRes.body) {
       const data = await backendRes.json().catch(() => null);
-      return NextResponse.json(
-        { error: readBackendError(data, 'Something went wrong. Please try again.') },
-        { status: backendRes.status || 502 },
-      );
+      return errorResponse(backendRes.status || 502, data, 'Something went wrong. Please try again.');
     }
 
     return new Response(backendRes.body, {

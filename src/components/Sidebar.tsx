@@ -2,8 +2,6 @@
 
 import React, { useState } from 'react';
 import {
-  MessageSquare,
-  Code2,
   Plus,
   Search,
   Settings,
@@ -11,15 +9,10 @@ import {
   Sun,
   Moon,
   PanelLeftClose,
-  PanelLeft,
-  ChevronDown,
-  Sparkles,
   LogIn,
   LogOut,
-  ShieldCheck,
 } from 'lucide-react';
-import { AppMode, DATE_GROUPS, Session, Workspace } from '@/types';
-import { WORKSPACES } from '@/data/mockData';
+import { AppMode, DATE_GROUPS, Session } from '@/types';
 import { useAuth } from '@/context/AuthContext';
 
 interface SidebarProps {
@@ -39,8 +32,6 @@ interface SidebarProps {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
-  currentMode = 'chat',
-  onSelectMode,
   sessions,
   activeSessionId,
   onSelectSession,
@@ -49,13 +40,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isCollapsed,
   onToggleCollapse,
   onOpenSettings,
-  onOpenCommandPalette,
   theme = 'dark',
   onToggleTheme,
 }) => {
   const { user, logout, openAuthModal } = useAuth();
-  const [activeWorkspace, setActiveWorkspace] = useState<Workspace>(WORKSPACES[0]);
-  const [isWorkspaceMenuOpen, setIsWorkspaceMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
   const filteredSessions = sessions.filter((s) =>
@@ -85,66 +73,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         ) : (
           <div className="w-full flex items-center justify-between">
-            {/* Minimal Brand & Workspace Selector */}
-            <div className="relative flex-1 mr-2">
-              <button
-                onClick={() => setIsWorkspaceMenuOpen(!isWorkspaceMenuOpen)}
-                className="w-full flex items-center justify-between px-2 py-1.5 rounded-xl hover:bg-gray-200/60 dark:hover:bg-zinc-800/60 transition-colors text-left group"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-7 h-7 rounded-lg bg-white dark:bg-zinc-800 border border-gray-200/80 dark:border-zinc-700/80 p-1 flex items-center justify-center shrink-0 shadow-xs">
-                    <img src="/logo-chart-transparent.png" alt="Leogix" className="w-full h-full object-contain" />
-                  </div>
-                  <div className="truncate">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-bold text-gray-900 dark:text-zinc-100 tracking-tight">
-                        Leogix
-                      </span>
-                      <span className="text-[9px] font-bold px-1 py-0.2 rounded bg-orange-100 dark:bg-orange-950/80 text-orange-600 dark:text-orange-400">
-                        AI
-                      </span>
-                    </div>
-                    <div className="text-[10px] text-gray-500 dark:text-zinc-400 truncate">
-                      {activeWorkspace.name}
-                    </div>
-                  </div>
-                </div>
-                <ChevronDown className="w-3.5 h-3.5 text-gray-400 dark:text-zinc-500 group-hover:text-gray-700 dark:group-hover:text-zinc-300 transition-colors shrink-0" />
-              </button>
-
-              {/* Workspace Switcher dropdown */}
-              {isWorkspaceMenuOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-40"
-                    onClick={() => setIsWorkspaceMenuOpen(false)}
-                  />
-                  <div className="absolute top-full left-0 right-0 mt-1.5 bg-white dark:bg-[#1f1f23] border border-gray-200 dark:border-zinc-700/80 rounded-xl shadow-xl p-1 z-50 animate-in fade-in zoom-in-95 duration-100">
-                    <div className="text-[10px] uppercase font-semibold text-gray-400 dark:text-zinc-500 px-2 py-1">
-                      Workspaces
-                    </div>
-                    {WORKSPACES.map((ws) => (
-                      <button
-                        key={ws.id}
-                        onClick={() => {
-                          setActiveWorkspace(ws);
-                          setIsWorkspaceMenuOpen(false);
-                        }}
-                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
-                          activeWorkspace.id === ws.id
-                            ? 'bg-orange-50 dark:bg-orange-950/30 text-orange-600 dark:text-orange-400 font-medium'
-                            : 'text-gray-700 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800/60'
-                        }`}
-                      >
-                        <span className="truncate">{ws.name}</span>
-                        <span className="text-[10px] text-gray-400 dark:text-zinc-500 font-mono">
-                          {ws.tier}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
+            {/* Brand */}
+            <div className="flex-1 mr-2 flex items-center gap-2.5 min-w-0 px-2 py-1.5">
+              <div className="w-7 h-7 rounded-lg bg-white dark:bg-zinc-800 border border-gray-200/80 dark:border-zinc-700/80 p-1 flex items-center justify-center shrink-0 shadow-xs">
+                <img src="/logo-chart-transparent.png" alt="Leogix" className="w-full h-full object-contain" />
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-sm font-bold text-gray-900 dark:text-zinc-100 tracking-tight">Leogix</span>
+                <span className="text-[9px] font-bold px-1 py-0.2 rounded bg-orange-100 dark:bg-orange-950/80 text-orange-600 dark:text-orange-400">
+                  AI
+                </span>
+              </div>
             </div>
 
             {/* Collapse toggle */}

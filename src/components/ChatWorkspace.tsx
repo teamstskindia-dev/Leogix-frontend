@@ -16,11 +16,15 @@ import { AIModel, ChatMessage, CodeArtifact } from '@/types';
 import { ArtifactPanel } from './ArtifactPanel';
 import { MarkdownMessage } from './MarkdownMessage';
 import { ThinkingBlock } from './ThinkingBlock';
+import type { Usage } from '@/hooks/useUsage';
 
 interface ChatWorkspaceProps {
   messages: ChatMessage[];
   onSendMessage: (content: string) => void;
+  onRegenerate?: () => void;
   onStop?: () => void;
+  usage?: Usage | null;
+  onLogin?: () => void;
   selectedModel: AIModel;
   activeArtifact: CodeArtifact | null;
   onSelectArtifact: (art: CodeArtifact) => void;
@@ -32,7 +36,10 @@ interface ChatWorkspaceProps {
 export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   messages,
   onSendMessage,
+  onRegenerate,
   onStop,
+  usage,
+  onLogin,
   activeArtifact,
   onSelectArtifact,
   isArtifactPanelOpen,
@@ -229,19 +236,21 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                             </span>
                           </button>
 
-                          <span>·</span>
-
-                          <button
-                            onClick={() => {
-                              const prev = messages[messages.length - 2];
-                              if (prev) onSendMessage(`Re-examine: ${prev.content}`);
-                            }}
-                            className="flex items-center gap-1 hover:text-gray-900 dark:hover:text-zinc-100 transition-colors p-1 rounded-md"
-                            title="Regenerate response"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                            <span className="text-[11px]">Regenerate</span>
-                          </button>
+                          {/* Regenerate only makes sense for the latest answer */}
+                          {onRegenerate && index === messages.length - 1 && (
+                            <>
+                              <span>·</span>
+                              <button
+                                onClick={onRegenerate}
+                                disabled={isLoading}
+                                className="flex items-center gap-1 hover:text-gray-900 dark:hover:text-zinc-100 transition-colors p-1 rounded-md disabled:opacity-40"
+                                title="Regenerate response"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span className="text-[11px]">Regenerate</span>
+                              </button>
+                            </>
+                          )}
 
                           <span>·</span>
 
@@ -351,10 +360,23 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
               </div>
             </div>
 
-            {/* Subtle Footer Disclaimer */}
-            <div className="text-center mt-2 text-[11px] text-gray-400 dark:text-zinc-500">
-              Leogix AI can make mistakes. Verify important information.
-            </div>
+            {/* Footer: remaining messages when running low, otherwise the disclaimer */}
+            {usage?.daily.remaining !== null && usage?.daily.remaining !== undefined && usage.daily.remaining <= 3 ? (
+              <div className="text-center mt-2 text-[11px] text-amber-700 dark:text-amber-400">
+                {usage.daily.remaining === 0
+                  ? "You've reached today's message limit."
+                  : `${usage.daily.remaining} message${usage.daily.remaining === 1 ? '' : 's'} left today.`}{' '}
+                {usage.tier === 'guest' && onLogin && (
+                  <button onClick={onLogin} className="underline font-medium">
+                    Log in for more
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="text-center mt-2 text-[11px] text-gray-400 dark:text-zinc-500">
+                Leogix AI can make mistakes. Verify important information.
+              </div>
+            )}
           </div>
         </div>
       </div>

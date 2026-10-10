@@ -18,7 +18,8 @@ interface AuthModalProps {
 //   2b. New email           -> "Create your account" (name + password)
 //   2c. Google-only account -> "Continue with Google"
 // "Continue with Google" is also offered on the first step.
-type Step = 'email' | 'password' | 'create' | 'google';
+//   Forgot password: "password" step -> "forgot" (confirm email) -> "forgot-sent"
+type Step = 'email' | 'password' | 'create' | 'google' | 'forgot' | 'forgot-sent';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD = 8;
@@ -27,7 +28,7 @@ const inputClass =
   'w-full px-4 py-3 bg-white dark:bg-zinc-900/80 border border-zinc-300 dark:border-zinc-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 transition-all text-zinc-900 dark:text-zinc-100 placeholder-zinc-400';
 
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialTab = 'login', theme }) => {
-  const { user, login, register, checkEmail, loginWithGoogle } = useAuth();
+  const { user, login, register, checkEmail, loginWithGoogle, forgotPassword } = useAuth();
   const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -130,6 +131,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialTa
       if (step === 'email') await handleEmailContinue();
       else if (step === 'password') await handleLogin();
       else if (step === 'create') await handleRegister();
+      else if (step === 'forgot') {
+        const res = await forgotPassword(email);
+        if (res.success) setStep('forgot-sent');
+        else setErrorMsg(res.error || 'Could not send the reset email');
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -140,6 +146,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialTa
     password: 'Enter your password',
     create: 'Create your account',
     google: 'Continue with Google',
+    forgot: 'Reset your password',
+    'forgot-sent': 'Check your inbox',
   }[step];
 
   const subheading = {
@@ -147,6 +155,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialTa
     password: 'Welcome back to Leogix.',
     create: 'Set a name and password to finish signing up.',
     google: 'This account signs in with Google.',
+    forgot: "We'll email you a link to choose a new password.",
+    'forgot-sent': `If an account exists for ${email}, a reset link is on its way. It expires in 30 minutes.`,
   }[step];
 
   const passwordField = (autoComplete: 'current-password' | 'new-password') => (
@@ -273,7 +283,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialTa
             />
           )}
 
-          {step === 'password' && passwordField('current-password')}
+          {step === 'password' && (
+            <>
+              {passwordField('current-password')}
+              <div className="text-right">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMsg('');
+                    setStep('forgot');
+                  }}
+                  className="text-xs text-orange-600 dark:text-orange-400 hover:underline"
+                >
+                  Forgot password?
+                </button>
+              </div>
+            </>
+          )}
           {step === 'create' && (
             <>
               {passwordField('new-password')}
@@ -292,20 +318,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialTa
             </div>
           )}
 
-          {step !== 'google' && (
+          {step !== 'google' && step !== 'forgot-sent' && (
           <button
             type="submit"
             disabled={isSubmitting}
             className="w-full py-3 px-4 bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-900 font-medium text-sm rounded-xl active:scale-[0.99] transition-all disabled:opacity-50"
           >
-            {isSubmitting ? 'Please wait…' : 'Continue'}
+            {isSubmitting ? 'Please wait…' : step === 'forgot' ? 'Send reset link' : 'Continue'}
           </button>
           )}
         </form>
 
         {step === 'create' && (
           <p className="mt-4 text-center text-[11px] text-zinc-500 dark:text-zinc-400">
-            By continuing, you agree to the Leogix Terms and Privacy Policy.
+            By continuing, you agree to the Leogix{' '}
+            <a href="/terms" target="_blank" className="underline hover:text-zinc-800 dark:hover:text-zinc-200">
+              Terms
+            </a>{' '}
+            and{' '}
+            <a href="/privacy" target="_blank" className="underline hover:text-zinc-800 dark:hover:text-zinc-200">
+              Privacy Policy
+            </a>
+            .
           </p>
         )}
 

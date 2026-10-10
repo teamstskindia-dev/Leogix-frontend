@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { extractArtifacts } from '@/utils/artifacts';
-import { BACKEND_URL, backendHeaders, readBackendError, unreachable } from '../_lib/backend';
+import { BACKEND_URL, backendHeaders, errorResponse, unreachable } from '../_lib/backend';
 import { buildChatPayload } from '../_lib/chat-payload';
 
 // Non-streaming fallback used when the stream endpoint is unavailable
@@ -20,10 +20,7 @@ export async function POST(req: Request) {
 
     const data = await res.json().catch(() => null);
     if (!res.ok || !data) {
-      return NextResponse.json(
-        { error: readBackendError(data, 'Something went wrong. Please try again.') },
-        { status: res.status || 502 },
-      );
+      return errorResponse(res.status || 502, data, 'Something went wrong. Please try again.');
     }
 
     const content: string = data.reply || '';

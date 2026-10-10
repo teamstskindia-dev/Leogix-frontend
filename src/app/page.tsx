@@ -20,6 +20,7 @@ import { AI_MODELS, modelLabel } from '@/data/mockData';
 import { extractArtifacts } from '@/utils/artifacts';
 import { readSSE } from '@/utils/sse';
 import { uuid } from '@/utils/id';
+import { useUsage } from '@/hooks/useUsage';
 
 // Like ChatGPT: after a few guest replies, suggest logging in (once per visit)
 const GUEST_NUDGE_AFTER_REPLIES = 3;
@@ -121,6 +122,7 @@ function LeogixApp() {
   // Theme Management (Light / Dark)
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
 
+  const { usage, refresh: refreshUsage } = useUsage();
   const streamAbortRef = useRef<AbortController | null>(null);
   const loadRequestRef = useRef(0);
   const guestRepliesRef = useRef(0);
@@ -255,9 +257,13 @@ function LeogixApp() {
   };
 
   // Handle sending new chat message with real-time SSE streaming
-  const handleSendMessage = async (content: string) => {
+  const handleSendMessage = async (content: string, opts: { regenerate?: boolean } = {}) => {
     const text = content.trim();
     if (!text || isLoading) return;
+    const regenerate = !!opts.regenerate;
+    // For a regenerate, everything after the last user message (the old answer) is replaced
+    const lastUserIndex = regenerate ? chatMessages.map((m) => m.role).lastIndexOf('user') : -1;
+    if (regenerate && lastUserIndex === -1) return;
 
     // Logged-in users get a persisted conversation; the id is created client-side on the first message
     let conversationId: string | undefined;
@@ -294,7 +300,7 @@ function LeogixApp() {
       }
     }
 
-    const history = chatMessages
+    const history = (regenerate ? chatMessages.slice(0, lastUserIndex) : chatMessages)
       .filter((m) => !m.isError && m.content.trim())
       .map((m) => ({ role: m.role, content: m.content }));
 
@@ -306,18 +312,17 @@ function LeogixApp() {
     };
     const assistantMsgId = `msg-${uuid()}`;
     const startedAt = Date.now();
-    setChatMessages((prev) => [
-      ...prev,
-      userMsg,
-      {
-        id: assistantMsgId,
-        role: 'assistant',
-        content: '',
-        // With "Auto" the router decides; the real model name arrives in the stream's meta event
-        model: selectedModel.id === 'auto' ? undefined : selectedModel.name,
-        timestamp: formatTime(),
-      },
-    ]);
+    const placeholder: ChatMessage = {
+      id: assistantMsgId,
+      role: 'assistant',
+      content: '',
+      // With "Auto" the router decides; the real model name arrives in the stream's meta event
+      model: selectedModel.id === 'auto' ? undefined : selectedModel.name,
+      timestamp: formatTime(),
+    };
+    setChatMessages((prev) =>
+      regenerate ? [...prev.slice(0, lastUserIndex + 1), placeholder] : [...prev, userMsg, placeholder]
+    );
 
     const abortController = new AbortController();
     streamAbortRef.current?.abort();
@@ -337,6 +342,7 @@ function LeogixApp() {
           model: selectedModel.id,
           conversationId,
           history,
+          regenerate,
         }),
         signal: abortController.signal,
       });
@@ -344,6 +350,8 @@ function LeogixApp() {
       if (!res.ok || !res.body) {
         const data = await res.json().catch(() => ({}));
         if (res.status === 401) logout();
+        // Guest used up today's free messages: offer login, like ChatGPT
+        if (res.status === 429 && data.code === 'quota_exceeded' && data.scope === 'guest') openAuthModal('login');
         updateMessage(
           assistantMsgId,
           errorMessage(assistantMsgId, data.error || 'Something went wrong. Please try again.')
@@ -431,6 +439,7 @@ function LeogixApp() {
     } finally {
       if (streamAbortRef.current === abortController) streamAbortRef.current = null;
       setIsLoading(false);
+      void refreshUsage();
     }
   };
 
@@ -467,10 +476,13 @@ function LeogixApp() {
     const session = sessions.find((s) => s.id === id);
     if (session) {
       setCurrentMode(session.mode);
-      const matchingModel = AI_MODELS.find((m) => m.id === session.modelId);
-      if (matchingModel) setSelectedModel(matchingModel);
     }
     loadConversationMessages(id);
+  };
+
+  const handleRegenerate = () => {
+    const lastUser = [...chatMessages].reverse().find((m) => m.role === 'user');
+    if (lastUser) void handleSendMessage(lastUser.content, { regenerate: true });
   };
 
   const handleSelectModel = (model: AIModel) => {
@@ -504,6 +516,11 @@ function LeogixApp() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
+
+  // Messages left today, shown near the input when running low
+  useEffect(() => {
+    void refreshUsage();
+  }, [refreshUsage]);
 
   // Abort any in-flight stream when the page unmounts
   useEffect(() => stopStreaming, [stopStreaming]);
@@ -556,7 +573,10 @@ function LeogixApp() {
           <ChatWorkspace
             messages={chatMessages}
             onSendMessage={handleSendMessage}
+            onRegenerate={handleRegenerate}
             onStop={stopStreaming}
+            usage={usage}
+            onLogin={() => openAuthModal('login')}
             selectedModel={selectedModel}
             activeArtifact={activeArtifact}
             onSelectArtifact={(art) => setActiveArtifact(art)}

@@ -8,6 +8,7 @@ export interface ChatRequestBody {
   model?: unknown;
   history?: unknown;
   conversationId?: unknown;
+  regenerate?: unknown;
 }
 
 export function buildChatPayload(body: ChatRequestBody) {
@@ -33,5 +34,6 @@ export function buildChatPayload(body: ChatRequestBody) {
   if (typeof body.conversationId === 'string' && body.conversationId) {
     payload.conversationId = body.conversationId;
   }
+  if (body.regenerate === true) payload.regenerate = true;
   return payload;
 }

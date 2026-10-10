@@ -4,10 +4,7 @@ import React, { useState } from 'react';
 import {
   ChevronDown,
   Columns,
-  Share2,
-  Zap,
   Check,
-  Sparkles,
   SlidersHorizontal,
   Sun,
   Moon,
@@ -16,7 +13,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { AIModel, AppMode } from '@/types';
-import { AI_MODELS } from '@/data/mockData';
+import { useModels } from '@/hooks/useModels';
 import { useAuth } from '@/context/AuthContext';
 
 interface HeaderBarProps {
@@ -42,7 +39,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   isArtifactPanelOpen,
   onToggleArtifactPanel,
   hasArtifacts = false,
-  onOpenCommandPalette,
   onOpenSettings,
   theme = 'dark',
   onToggleTheme,
@@ -52,24 +48,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 }) => {
   const { user, isLoading: isAuthLoading, openAuthModal } = useAuth();
   const [isModelDropdownOpen, setIsModelDropdownOpen] = useState(false);
-  const [copiedShare, setCopiedShare] = useState(false);
+  const models = useModels();
 
-  const handleShare = () => {
-    setCopiedShare(true);
-    if (typeof window !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(window.location.href);
-    }
-    setTimeout(() => setCopiedShare(false), 2000);
-  };
-
-  const getModeTitle = (mode: AppMode) => {
-    switch (mode) {
-      case 'chat':
-        return 'Chat';
-      case 'code':
-        return 'Code & Canvas';
-    }
-  };
 
   return (
     <header className="h-14 bg-white/90 dark:bg-[#18181b]/90 backdrop-blur-md border-b border-gray-200/80 dark:border-zinc-800/80 px-3.5 sm:px-5 flex items-center justify-between select-none z-20 shrink-0 transition-colors">
@@ -144,7 +124,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 </div>
 
                 <div className="space-y-1">
-                  {AI_MODELS.map((model) => {
+                  {models.map((model) => {
                     const isSelected = selectedModel.id === model.id;
                     return (
                       <button
@@ -218,25 +198,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             )}
           </button>
         )}
-
-        {/* Share Button */}
-        <button
-          onClick={handleShare}
-          title="Share conversation"
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-gray-600 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800/70 text-xs font-medium transition-colors"
-        >
-          {copiedShare ? (
-            <>
-              <Check className="w-3.5 h-3.5 text-orange-500" />
-              <span className="hidden sm:inline text-orange-600 dark:text-orange-400 text-xs font-medium">Copied</span>
-            </>
-          ) : (
-            <>
-              <Share2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Share</span>
-            </>
-          )}
-        </button>
 
         {/* Settings Button */}
         <button
