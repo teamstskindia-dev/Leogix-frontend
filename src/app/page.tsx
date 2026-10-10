@@ -1,0 +1,615 @@
+'use client';
+
+import React, { useState, useEffect, useCallback, useRef, useEffectEvent } from 'react';
+import { Sidebar } from '@/components/Sidebar';
+import { HeaderBar } from '@/components/HeaderBar';
+import { ChatWorkspace } from '@/components/ChatWorkspace';
+import { CommandPalette } from '@/components/CommandPalette';
+import { SettingsModal } from '@/components/SettingsModal';
+import { AuthModal } from '@/components/AuthModal';
+import { AuthProvider, useAuth } from '@/context/AuthContext';
+import {
+  AIModel,
+  AppMode,
+  ChatMessage,
+  CodeArtifact,
+  DateGroup,
+  Session,
+} from '@/types';
+import { AI_MODELS, modelLabel } from '@/data/mockData';
+import { extractArtifacts } from '@/utils/artifacts';
+import { readSSE } from '@/utils/sse';
+import { uuid } from '@/utils/id';
+
+// Like ChatGPT: after a few guest replies, suggest logging in (once per visit)
+const GUEST_NUDGE_AFTER_REPLIES = 3;
+
+const DAY_MS = 1000 * 60 * 60 * 24;
+
+function getDateGroup(dateStr: string): DateGroup {
+  const d = new Date(dateStr);
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const diff = startOfToday.getTime() - d.getTime();
+  if (diff <= 0) return 'Today';
+  if (diff <= DAY_MS) return 'Yesterday';
+  if (diff <= 7 * DAY_MS) return 'Previous 7 Days';
+  if (diff <= 30 * DAY_MS) return 'Previous 30 Days';
+  return 'Older';
+}
+
+function formatTime(date: Date | string = new Date()) {
+  return new Date(date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function generateSmartSidebarTitle(prompt: string): string {
+  const clean = prompt.trim();
+  if (!clean) return 'New Chat';
+
+  // Casual greetings & pleasantries - never use raw "hello"
+  if (
+    /^(hi|hello|hey|hola|namaste|good\s+(morning|afternoon|evening)|wassup|yo|kaise ho)(\s+(there|bhai|friend|sir|ji|all|everyone|how are you|kaise ho))?[\s!.]*$/i.test(
+      clean
+    )
+  ) {
+    return 'General Discussion';
+  }
+
+  // Strip conversational fillers
+  const stripped = clean
+    .replace(
+      /^(can you please |can you |could you |please |how to |what is |explain |tell me about |write a |create a |help me with |show me )/i,
+      ''
+    )
+    .trim();
+
+  const words = stripped.split(/\s+/).slice(0, 4).join(' ');
+  const capitalized = words.charAt(0).toUpperCase() + words.slice(1);
+  return capitalized.length > 28 ? capitalized.slice(0, 28) + '...' : capitalized || 'Discussion';
+}
+
+interface ApiConversation {
+  id: string;
+  title: string;
+  model?: string | null;
+  updatedAt: string;
+  messages?: { content: string }[];
+}
+
+interface ApiMessage {
+  id: string;
+  role: string;
+  content: string;
+  model?: string | null;
+  tokens?: number | null;
+  createdAt: string;
+}
+
+function errorMessage(id: string, text: string): Partial<ChatMessage> {
+  return { id, content: `⚠️ ${text}`, isError: true };
+}
+
+function LeogixApp() {
+  const {
+    user,
+    authHeaders,
+    isLoading: isAuthLoading,
+    isAuthModalOpen,
+    openAuthModal,
+    closeAuthModal,
+    initialAuthTab,
+    logout,
+  } = useAuth();
+
+  const [currentMode, setCurrentMode] = useState<AppMode>('chat');
+  const [selectedModel, setSelectedModel] = useState<AIModel>(AI_MODELS[0]);
+  const [sessions, setSessions] = useState<Session[]>([]);
+  // '' means a fresh, not-yet-saved chat. The conversation is only created when the first message is sent.
+  const [activeSessionId, setActiveSessionId] = useState<string>('');
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+
+  // Artifact Canvas state
+  const [activeArtifact, setActiveArtifact] = useState<CodeArtifact | null>(null);
+  const [isArtifactPanelOpen, setIsArtifactPanelOpen] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+
+  // UI Navigation toggles
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+
+  // Theme Management (Light / Dark)
+  const [theme, setTheme] = useState<'light' | 'dark'>('dark');
+
+  const streamAbortRef = useRef<AbortController | null>(null);
+  const loadRequestRef = useRef(0);
+  const guestRepliesRef = useRef(0);
+  const guestNudgeShownRef = useRef(false);
+
+  const stopStreaming = useCallback(() => {
+    streamAbortRef.current?.abort();
+    streamAbortRef.current = null;
+  }, []);
+
+  const resetToNewChat = useCallback(() => {
+    stopStreaming();
+    loadRequestRef.current++;
+    setActiveSessionId('');
+    setChatMessages([]);
+    setActiveArtifact(null);
+    setIsArtifactPanelOpen(false);
+  }, [stopStreaming]);
+
+  // Theme setup (runs once): read the persisted choice after hydration to avoid an SSR mismatch
+  useEffect(() => {
+    try {
+      const savedTheme = localStorage.getItem('theme') as 'light' | 'dark' | null;
+      if (savedTheme) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from localStorage
+        setTheme(savedTheme);
+        document.documentElement.classList.toggle('dark', savedTheme === 'dark');
+        return;
+      }
+    } catch {}
+    setTheme(document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+  }, []);
+
+  // Load saved conversations once auth is resolved. Guests have no saved history.
+  const userId = user?.id;
+  useEffect(() => {
+    if (isAuthLoading || !userId) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/conversations', { headers: authHeaders });
+        if (res.status === 401) {
+          logout();
+          return;
+        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const dbConversations = await res.json();
+        if (cancelled || !Array.isArray(dbConversations)) return;
+
+        setSessions(
+          (dbConversations as ApiConversation[]).map((c) => ({
+            id: c.id,
+            title: c.title,
+            mode: 'chat',
+            timestamp: formatTime(c.updatedAt),
+            dateGroup: getDateGroup(c.updatedAt),
+            modelId: c.model || AI_MODELS[0].id,
+            previewSnippet: c.messages?.[0]?.content?.slice(0, 60) || '',
+          }))
+        );
+      } catch (err) {
+        console.error('Error fetching conversations:', err);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthLoading, userId, authHeaders, logout]);
+
+  const loadConversationMessages = useCallback(
+    async (conversationId: string) => {
+      const requestId = ++loadRequestRef.current;
+      try {
+        const res = await fetch(`/api/conversations/${encodeURIComponent(conversationId)}`, {
+          headers: authHeaders,
+        });
+        if (res.status === 401) {
+          logout();
+          return;
+        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        // Ignore the response if the user already clicked another chat
+        if (requestId !== loadRequestRef.current) return;
+
+        const apiMessages: ApiMessage[] = Array.isArray(data?.messages) ? data.messages : [];
+        const loaded: ChatMessage[] = apiMessages
+          .filter((m) => m.role === 'user' || m.role === 'assistant')
+          .map((m) => ({
+            id: m.id,
+            role: m.role as ChatMessage['role'],
+            content: m.content,
+            model: modelLabel(m.model),
+            tokenCount: m.tokens ?? undefined,
+            timestamp: formatTime(m.createdAt),
+            artifacts: m.role === 'assistant' ? extractArtifacts(m.content, m.id) : undefined,
+          }));
+        setChatMessages(loaded);
+      } catch (err) {
+        console.error('Error loading conversation messages:', err);
+        if (requestId === loadRequestRef.current) {
+          setChatMessages([
+            {
+              ...(errorMessage(`err-${Date.now()}`, 'Could not load this conversation. Please try again.') as ChatMessage),
+              role: 'assistant',
+              timestamp: formatTime(),
+            },
+          ]);
+        }
+      }
+    },
+    [authHeaders, logout]
+  );
+
+  const toggleTheme = () => {
+    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+    setTheme(nextTheme);
+    document.documentElement.classList.toggle('dark', nextTheme === 'dark');
+    try {
+      localStorage.setItem('theme', nextTheme);
+    } catch {}
+  };
+
+  const updateSession = (id: string, patch: Partial<Session>) => {
+    setSessions((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+  };
+
+  const updateMessage = (id: string, patch: Partial<ChatMessage>) => {
+    setChatMessages((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch } : m)));
+  };
+
+  // Handle sending new chat message with real-time SSE streaming
+  const handleSendMessage = async (content: string) => {
+    const text = content.trim();
+    if (!text || isLoading) return;
+
+    // Logged-in users get a persisted conversation; the id is created client-side on the first message
+    let conversationId: string | undefined;
+    if (user) {
+      conversationId = activeSessionId || uuid();
+      if (!activeSessionId) {
+        setActiveSessionId(conversationId);
+        setSessions((prev) => [
+          {
+            id: conversationId!,
+            title: generateSmartSidebarTitle(text),
+            mode: currentMode,
+            timestamp: 'Just now',
+            dateGroup: 'Today',
+            modelId: selectedModel.id,
+            previewSnippet: text.slice(0, 60),
+          },
+          ...prev,
+        ]);
+      } else {
+        // Move the active chat to the top, like ChatGPT
+        setSessions((prev) => {
+          const current = prev.find((s) => s.id === conversationId);
+          if (!current) return prev;
+          const updated = {
+            ...current,
+            previewSnippet: text.slice(0, 60),
+            modelId: selectedModel.id,
+            timestamp: 'Just now',
+            dateGroup: 'Today' as DateGroup,
+          };
+          return [updated, ...prev.filter((s) => s.id !== conversationId)];
+        });
+      }
+    }
+
+    const history = chatMessages
+      .filter((m) => !m.isError && m.content.trim())
+      .map((m) => ({ role: m.role, content: m.content }));
+
+    const userMsg: ChatMessage = {
+      id: `msg-${uuid()}`,
+      role: 'user',
+      content: text,
+      timestamp: formatTime(),
+    };
+    const assistantMsgId = `msg-${uuid()}`;
+    const startedAt = Date.now();
+    setChatMessages((prev) => [
+      ...prev,
+      userMsg,
+      {
+        id: assistantMsgId,
+        role: 'assistant',
+        content: '',
+        // With "Auto" the router decides; the real model name arrives in the stream's meta event
+        model: selectedModel.id === 'auto' ? undefined : selectedModel.name,
+        timestamp: formatTime(),
+      },
+    ]);
+
+    const abortController = new AbortController();
+    streamAbortRef.current?.abort();
+    streamAbortRef.current = abortController;
+    setIsLoading(true);
+
+    let accumulated = '';
+    let reasoning = '';
+    let thinkingStartedAt: number | undefined;
+    let answeringModel: string | undefined;
+    try {
+      const res = await fetch('/api/chat/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({
+          message: text,
+          model: selectedModel.id,
+          conversationId,
+          history,
+        }),
+        signal: abortController.signal,
+      });
+
+      if (!res.ok || !res.body) {
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) logout();
+        updateMessage(
+          assistantMsgId,
+          errorMessage(assistantMsgId, data.error || 'Something went wrong. Please try again.')
+        );
+        return;
+      }
+
+      let streamError: string | undefined;
+      for await (const event of readSSE<{
+        chunk?: string;
+        title?: string;
+        meta?: { model: string; modelName: string; notice?: string };
+        reasoning?: string;
+        error?: string;
+        done?: boolean;
+      }>(res.body)) {
+        if (event.title && conversationId) {
+          updateSession(conversationId, { title: event.title });
+        }
+        if (event.meta) {
+          // A new model means the previous one failed before answering: drop its thinking
+          if (answeringModel && answeringModel !== event.meta.model) {
+            reasoning = '';
+            thinkingStartedAt = undefined;
+          }
+          answeringModel = event.meta.model;
+          updateMessage(assistantMsgId, { model: event.meta.modelName, notice: event.meta.notice, reasoning });
+        }
+        if (event.reasoning) {
+          thinkingStartedAt ??= Date.now();
+          reasoning += event.reasoning;
+          updateMessage(assistantMsgId, { reasoning });
+        }
+        if (event.chunk) {
+          // First answer token ends the "Thinking" phase
+          const thinkingMs =
+            !accumulated && thinkingStartedAt ? Date.now() - thinkingStartedAt : undefined;
+          accumulated += event.chunk;
+          updateMessage(assistantMsgId, { content: accumulated, ...(thinkingMs ? { thinkingMs } : {}) });
+        }
+        if (event.error) streamError = event.error;
+        if (event.done) break;
+      }
+
+      if (streamError && !accumulated) {
+        updateMessage(assistantMsgId, errorMessage(assistantMsgId, streamError));
+        return;
+      }
+
+      const artifacts = extractArtifacts(accumulated, assistantMsgId);
+      updateMessage(assistantMsgId, {
+        content: accumulated,
+        artifacts,
+        latencyMs: Date.now() - startedAt,
+        ...(streamError ? { content: `${accumulated}\n\n⚠️ ${streamError}` } : {}),
+      });
+
+      if (artifacts.length > 0) {
+        setActiveArtifact(artifacts[0]);
+        setIsArtifactPanelOpen(true);
+      }
+
+      if (!user) {
+        guestRepliesRef.current++;
+        if (guestRepliesRef.current >= GUEST_NUDGE_AFTER_REPLIES && !guestNudgeShownRef.current) {
+          guestNudgeShownRef.current = true;
+          openAuthModal('register');
+        }
+      }
+    } catch (err) {
+      if (abortController.signal.aborted) {
+        // User pressed stop / switched chats: keep the partial answer
+        if (!accumulated) {
+          setChatMessages((prev) => prev.filter((m) => m.id !== assistantMsgId));
+        }
+        return;
+      }
+      console.error('Chat error:', err);
+      updateMessage(
+        assistantMsgId,
+        accumulated
+          ? { content: `${accumulated}\n\n⚠️ Connection lost before the answer finished.` }
+          : errorMessage(assistantMsgId, 'Could not reach Leogix. Check your connection and try again.')
+      );
+    } finally {
+      if (streamAbortRef.current === abortController) streamAbortRef.current = null;
+      setIsLoading(false);
+    }
+  };
+
+  // New chat is purely client-side until the first message is sent: no empty rows in the database
+  const handleNewSession = () => {
+    resetToNewChat();
+  };
+
+  const handleDeleteSession = async (id: string) => {
+    const previous = sessions;
+    setSessions((prev) => prev.filter((s) => s.id !== id));
+    if (activeSessionId === id) resetToNewChat();
+
+    try {
+      const res = await fetch(`/api/conversations/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: authHeaders,
+      });
+      // 404 means it's already gone (e.g. never got saved), which is fine
+      if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status}`);
+    } catch (err) {
+      console.error('Error deleting conversation:', err);
+      setSessions(previous);
+    }
+  };
+
+  const handleSelectSession = (id: string) => {
+    if (id === activeSessionId) return;
+    stopStreaming();
+    setActiveSessionId(id);
+    setChatMessages([]);
+    setActiveArtifact(null);
+    setIsArtifactPanelOpen(false);
+    const session = sessions.find((s) => s.id === id);
+    if (session) {
+      setCurrentMode(session.mode);
+      const matchingModel = AI_MODELS.find((m) => m.id === session.modelId);
+      if (matchingModel) setSelectedModel(matchingModel);
+    }
+    loadConversationMessages(id);
+  };
+
+  const handleSelectModel = (model: AIModel) => {
+    setSelectedModel(model);
+    if (activeSessionId) {
+      updateSession(activeSessionId, { modelId: model.id });
+    }
+  };
+
+  // Global Keyboard Shortcuts (Cmd+K, Cmd+B, Cmd+N, Cmd+\)
+  const onNewChatShortcut = useEffectEvent(() => handleNewSession());
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      if (e.key === 'k') {
+        e.preventDefault();
+        setIsCommandPaletteOpen((prev) => !prev);
+      } else if (e.key === 'b') {
+        e.preventDefault();
+        setIsSidebarCollapsed((prev) => !prev);
+      } else if (e.key === 'n') {
+        e.preventDefault();
+        onNewChatShortcut();
+      } else if (e.key === '\\') {
+        e.preventDefault();
+        setIsArtifactPanelOpen((prev) => !prev);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  // Abort any in-flight stream when the page unmounts
+  useEffect(() => stopStreaming, [stopStreaming]);
+
+  return (
+    <div className="flex h-screen w-screen bg-white dark:bg-[#18181b] text-zinc-900 dark:text-zinc-100 overflow-hidden font-sans transition-colors duration-200">
+      {/* 1. Collapsible Minimal Sidebar with User Auth */}
+      <Sidebar
+        currentMode={currentMode}
+        onSelectMode={(mode) => {
+          setCurrentMode(mode);
+          if (mode === 'code') {
+            setIsArtifactPanelOpen(true);
+          }
+        }}
+        sessions={sessions}
+        activeSessionId={activeSessionId}
+        onSelectSession={handleSelectSession}
+        onNewSession={handleNewSession}
+        onDeleteSession={handleDeleteSession}
+        isCollapsed={isSidebarCollapsed}
+        onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+      />
+
+      {/* Main Center Stage */}
+      <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-white dark:bg-[#18181b]">
+        {/* 2. Header Bar */}
+        <HeaderBar
+          currentMode={currentMode}
+          selectedModel={selectedModel}
+          onSelectModel={handleSelectModel}
+          isArtifactPanelOpen={isArtifactPanelOpen}
+          onToggleArtifactPanel={() => setIsArtifactPanelOpen(!isArtifactPanelOpen)}
+          hasArtifacts={!!activeArtifact}
+          onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+          onOpenSettings={() => setIsSettingsOpen(true)}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          isSidebarCollapsed={isSidebarCollapsed}
+          onToggleSidebar={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+          onNewSession={handleNewSession}
+        />
+
+        {/* 3. Center Workspace */}
+        <main className="flex-1 flex overflow-hidden relative">
+          <ChatWorkspace
+            messages={chatMessages}
+            onSendMessage={handleSendMessage}
+            onStop={stopStreaming}
+            selectedModel={selectedModel}
+            activeArtifact={activeArtifact}
+            onSelectArtifact={(art) => setActiveArtifact(art)}
+            isArtifactPanelOpen={isArtifactPanelOpen}
+            onToggleArtifactPanel={() => setIsArtifactPanelOpen(!isArtifactPanelOpen)}
+            isLoading={isLoading}
+          />
+        </main>
+      </div>
+
+      {/* Raycast / Linear Style Command Palette (Cmd+K) */}
+      <CommandPalette
+        isOpen={isCommandPaletteOpen}
+        onClose={() => setIsCommandPaletteOpen(false)}
+        onSelectMode={(mode) => setCurrentMode(mode)}
+        onNewSession={handleNewSession}
+        onToggleArtifactPanel={() => setIsArtifactPanelOpen(!isArtifactPanelOpen)}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+        onSelectModel={handleSelectModel}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+      />
+
+      {/* Platform Settings Modal */}
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+      />
+
+      {/* Authentication & User Account Modal */}
+      {!user && isAuthModalOpen && (
+        <AuthModal
+          isOpen={isAuthModalOpen}
+          onClose={closeAuthModal}
+          initialTab={initialAuthTab}
+          theme={theme}
+        />
+      )}
+    </div>
+  );
+}
+
+function LeogixRoot() {
+  const { user } = useAuth();
+  return <LeogixApp key={user?.id ?? 'guest'} />;
+}
+
+export default function Home() {
+  return (
+    <AuthProvider>
+      <LeogixRoot />
+    </AuthProvider>
+  );
+}
