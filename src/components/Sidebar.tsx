@@ -11,6 +11,7 @@ import {
   PanelLeftClose,
   LogIn,
   LogOut,
+  Sparkles,
 } from 'lucide-react';
 import { AppMode, DATE_GROUPS, Session } from '@/types';
 import { useAuth } from '@/context/AuthContext';
@@ -29,6 +30,7 @@ interface SidebarProps {
   onOpenCommandPalette: () => void;
   theme?: 'light' | 'dark';
   onToggleTheme?: () => void;
+  onUpgrade?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -42,8 +44,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenSettings,
   theme = 'dark',
   onToggleTheme,
+  onUpgrade,
 }) => {
   const { user, logout, openAuthModal } = useAuth();
+  const isPro = user?.plan === 'pro' && (!user.planExpiresAt || new Date(user.planExpiresAt) > new Date());
   const [searchQuery, setSearchQuery] = useState('');
 
   const filteredSessions = sessions.filter((s) =>
@@ -245,6 +249,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         ) : (
           <div className="flex flex-col gap-2">
+            {/* ChatGPT-style upgrade entry point for free users */}
+            {user && !isPro && onUpgrade && (
+              <button
+                onClick={onUpgrade}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-gray-200/60 dark:hover:bg-zinc-800/60 transition-colors text-left"
+              >
+                <span className="w-8 h-8 rounded-full border border-gray-300 dark:border-zinc-700 flex items-center justify-center shrink-0">
+                  <Sparkles className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium text-gray-900 dark:text-zinc-100">Upgrade plan</span>
+                  <span className="block text-[11px] text-gray-500 dark:text-zinc-400 truncate">More messages and top models</span>
+                </span>
+              </button>
+            )}
             {user ? (
               <div className="flex items-center justify-between p-1">
                 {/* User Profile (ChatGPT Style) */}
@@ -257,6 +276,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       {user.name || user.email.split('@')[0]}
                     </div>
                     <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 truncate flex items-center gap-1.5">
+                      {isPro && (
+                        <span className="px-1.5 py-0.2 rounded bg-orange-500/10 text-orange-600 dark:text-orange-400 font-semibold text-[10px]">
+                          Pro
+                        </span>
+                      )}
                       {user.role === 'admin' ? (
                         <span className="px-1.5 py-0.2 rounded bg-orange-100 dark:bg-orange-950/80 text-orange-600 dark:text-orange-400 font-semibold text-[10px]">
                           Admin

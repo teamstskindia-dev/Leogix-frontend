@@ -29,10 +29,6 @@ export const ThinkingBlock: React.FC<ThinkingBlockProps> = ({ reasoning, isThink
     }
   }, [reasoning, expanded, isThinking]);
 
-  const lastLine = hasText
-    ? reasoning!.trim().split('\n').filter(Boolean).pop()?.replace(/[*#`_]/g, '').slice(0, 140)
-    : '';
-
   return (
     <div className="mb-2">
       <button
@@ -50,11 +46,6 @@ export const ThinkingBlock: React.FC<ThinkingBlockProps> = ({ reasoning, isThink
           <ChevronRight className={`w-3.5 h-3.5 transition-transform ${expanded ? 'rotate-90' : ''}`} />
         )}
       </button>
-
-      {/* One-line live preview while collapsed and still thinking */}
-      {isThinking && !expanded && lastLine && (
-        <div className="mt-1 text-xs text-gray-400 dark:text-zinc-500 truncate max-w-xl">{lastLine}</div>
-      )}
 
       {expanded && hasText && (
         <div

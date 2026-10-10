@@ -10,6 +10,7 @@ interface SettingsModalProps {
   onClose: () => void;
   theme?: 'light' | 'dark';
   onToggleTheme?: () => void;
+  onUpgrade?: () => void;
 }
 
 type Tab = 'general' | 'account';
@@ -19,7 +20,7 @@ const row = 'flex items-center justify-between gap-3 py-2';
 const smallBtn =
   'px-3 py-1.5 rounded-lg text-[11px] font-medium border border-gray-200 dark:border-zinc-700 text-gray-700 dark:text-zinc-200 hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50';
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, theme = 'dark', onToggleTheme }) => {
+export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, theme = 'dark', onToggleTheme, onUpgrade }) => {
   const { user, logout, logoutEverywhere, deleteAccount, resendVerification, openAuthModal } = useAuth();
   const [activeTab, setActiveTab] = useState<Tab>('general');
   const { usage, refresh: refreshUsage } = useUsage();
@@ -57,6 +58,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, t
   );
 
   const daily = usage?.daily;
+  const isPro = user?.plan === 'pro' && (!user.planExpiresAt || new Date(user.planExpiresAt) > new Date());
   const usedPct = daily?.limit ? Math.min(100, Math.round((daily.used / daily.limit) * 100)) : 0;
   const resets = usage?.resetsAt
     ? new Date(usage.resetsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -144,8 +146,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, t
                         <div className="text-gray-500 dark:text-zinc-400 text-[11px] truncate">{user.email}</div>
                       </div>
                       <span className="px-2.5 py-1 rounded-md bg-orange-500/10 text-orange-600 dark:text-orange-400 border border-orange-500/20 font-semibold text-[11px] shrink-0">
-                        {user.plan === 'pro' ? 'Pro' : 'Free'}
+                        {isPro ? 'Pro' : 'Free'}
                       </span>
+                    </div>
+                    <div className={row}>
+                      <span className="text-gray-600 dark:text-zinc-300">
+                        {isPro
+                          ? user.planExpiresAt
+                            ? `Pro until ${new Date(user.planExpiresAt).toLocaleDateString()}`
+                            : 'Pro (no expiry)'
+                          : 'Free plan'}
+                      </span>
+                      {onUpgrade && (
+                        <button
+                          className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-orange-600 hover:bg-orange-700 text-white"
+                          onClick={() => {
+                            onClose();
+                            onUpgrade();
+                          }}
+                        >
+                          {isPro ? 'Renew / extend' : 'Upgrade to Pro'}
+                        </button>
+                      )}
                     </div>
                     <div className={row}>
                       {user.emailVerified ? (

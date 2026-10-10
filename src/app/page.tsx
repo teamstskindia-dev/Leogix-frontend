@@ -7,6 +7,7 @@ import { ChatWorkspace } from '@/components/ChatWorkspace';
 import { CommandPalette } from '@/components/CommandPalette';
 import { SettingsModal } from '@/components/SettingsModal';
 import { AuthModal } from '@/components/AuthModal';
+import { UpgradeModal } from '@/components/UpgradeModal';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import {
   AIModel,
@@ -118,12 +119,17 @@ function LeogixApp() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isUpgradeOpen, setIsUpgradeOpen] = useState(false);
+  const openUpgrade = useCallback(() => setIsUpgradeOpen(true), []);
 
   // Theme Management (Light / Dark)
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
 
   const { usage, refresh: refreshUsage } = useUsage();
   const streamAbortRef = useRef<AbortController | null>(null);
+  // Chats already opened in this visit, so switching back to one is instant
+  const conversationCacheRef = useRef(new Map<string, ChatMessage[]>());
+  const [isConversationLoading, setIsConversationLoading] = useState(false);
   const loadRequestRef = useRef(0);
   const guestRepliesRef = useRef(0);
   const guestNudgeShownRef = useRef(false);
@@ -195,7 +201,7 @@ function LeogixApp() {
   }, [isAuthLoading, userId, authHeaders, logout]);
 
   const loadConversationMessages = useCallback(
-    async (conversationId: string) => {
+    async (conversationId: string, opts: { silent?: boolean } = {}) => {
       const requestId = ++loadRequestRef.current;
       try {
         const res = await fetch(`/api/conversations/${encodeURIComponent(conversationId)}`, {
@@ -222,10 +228,12 @@ function LeogixApp() {
             timestamp: formatTime(m.createdAt),
             artifacts: m.role === 'assistant' ? extractArtifacts(m.content, m.id) : undefined,
           }));
+        conversationCacheRef.current.set(conversationId, loaded);
         setChatMessages(loaded);
       } catch (err) {
         console.error('Error loading conversation messages:', err);
-        if (requestId === loadRequestRef.current) {
+        // A background refresh of a cached chat fails quietly; the cached copy stays on screen
+        if (requestId === loadRequestRef.current && !opts.silent) {
           setChatMessages([
             {
               ...(errorMessage(`err-${Date.now()}`, 'Could not load this conversation. Please try again.') as ChatMessage),
@@ -234,10 +242,19 @@ function LeogixApp() {
             },
           ]);
         }
+      } finally {
+        if (requestId === loadRequestRef.current) setIsConversationLoading(false);
       }
     },
     [authHeaders, logout]
   );
+
+  // Keep the cache in step with what's on screen (new messages, finished answers)
+  useEffect(() => {
+    if (activeSessionId && !isLoading && !isConversationLoading) {
+      conversationCacheRef.current.set(activeSessionId, chatMessages);
+    }
+  }, [activeSessionId, chatMessages, isLoading, isConversationLoading]);
 
   const toggleTheme = () => {
     const nextTheme = theme === 'dark' ? 'light' : 'dark';
@@ -261,6 +278,8 @@ function LeogixApp() {
     const text = content.trim();
     if (!text || isLoading) return;
     const regenerate = !!opts.regenerate;
+    loadRequestRef.current++;
+    setIsConversationLoading(false);
     // For a regenerate, everything after the last user message (the old answer) is replaced
     const lastUserIndex = regenerate ? chatMessages.map((m) => m.role).lastIndexOf('user') : -1;
     if (regenerate && lastUserIndex === -1) return;
@@ -352,6 +371,8 @@ function LeogixApp() {
         if (res.status === 401) logout();
         // Guest used up today's free messages: offer login, like ChatGPT
         if (res.status === 429 && data.code === 'quota_exceeded' && data.scope === 'guest') openAuthModal('login');
+        // Free user out of messages: show the plans, like ChatGPT
+        if (res.status === 429 && data.code === 'quota_exceeded' && data.scope === 'free') setIsUpgradeOpen(true);
         updateMessage(
           assistantMsgId,
           errorMessage(assistantMsgId, data.error || 'Something went wrong. Please try again.')
@@ -449,6 +470,7 @@ function LeogixApp() {
   };
 
   const handleDeleteSession = async (id: string) => {
+    conversationCacheRef.current.delete(id);
     const previous = sessions;
     setSessions((prev) => prev.filter((s) => s.id !== id));
     if (activeSessionId === id) resetToNewChat();
@@ -470,14 +492,18 @@ function LeogixApp() {
     if (id === activeSessionId) return;
     stopStreaming();
     setActiveSessionId(id);
-    setChatMessages([]);
+    // Show the chat immediately if we've opened it before (refresh quietly in the background);
+    // otherwise show a loading skeleton, never the empty "new chat" screen
+    const cached = conversationCacheRef.current.get(id);
+    setChatMessages(cached ?? []);
+    setIsConversationLoading(!cached);
     setActiveArtifact(null);
     setIsArtifactPanelOpen(false);
     const session = sessions.find((s) => s.id === id);
     if (session) {
       setCurrentMode(session.mode);
     }
-    loadConversationMessages(id);
+    loadConversationMessages(id, { silent: !!cached });
   };
 
   const handleRegenerate = () => {
@@ -547,6 +573,7 @@ function LeogixApp() {
         onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
         theme={theme}
         onToggleTheme={toggleTheme}
+        onUpgrade={openUpgrade}
       />
 
       {/* Main Center Stage */}
@@ -577,12 +604,14 @@ function LeogixApp() {
             onStop={stopStreaming}
             usage={usage}
             onLogin={() => openAuthModal('login')}
+            onUpgrade={openUpgrade}
             selectedModel={selectedModel}
             activeArtifact={activeArtifact}
             onSelectArtifact={(art) => setActiveArtifact(art)}
             isArtifactPanelOpen={isArtifactPanelOpen}
             onToggleArtifactPanel={() => setIsArtifactPanelOpen(!isArtifactPanelOpen)}
             isLoading={isLoading}
+            isConversationLoading={isConversationLoading}
           />
         </main>
       </div>
@@ -606,6 +635,16 @@ function LeogixApp() {
         onClose={() => setIsSettingsOpen(false)}
         theme={theme}
         onToggleTheme={toggleTheme}
+        onUpgrade={openUpgrade}
+      />
+
+      {/* Plans & payment (Razorpay) */}
+      <UpgradeModal
+        isOpen={isUpgradeOpen}
+        onClose={() => {
+          setIsUpgradeOpen(false);
+          void refreshUsage();
+        }}
       />
 
       {/* Authentication & User Account Modal */}

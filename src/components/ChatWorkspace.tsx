@@ -25,12 +25,15 @@ interface ChatWorkspaceProps {
   onStop?: () => void;
   usage?: Usage | null;
   onLogin?: () => void;
+  onUpgrade?: () => void;
   selectedModel: AIModel;
   activeArtifact: CodeArtifact | null;
   onSelectArtifact: (art: CodeArtifact) => void;
   isArtifactPanelOpen: boolean;
   onToggleArtifactPanel: () => void;
   isLoading?: boolean;
+  // Opening a saved chat: show a skeleton instead of the empty "new chat" screen
+  isConversationLoading?: boolean;
 }
 
 export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
@@ -40,11 +43,13 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   onStop,
   usage,
   onLogin,
+  onUpgrade,
   activeArtifact,
   onSelectArtifact,
   isArtifactPanelOpen,
   onToggleArtifactPanel,
   isLoading = false,
+  isConversationLoading = false,
 }) => {
   const [inputText, setInputText] = useState('');
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
@@ -119,7 +124,21 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
       >
         {/* Messages Stream OR Welcome Screen */}
         <div className="flex-1 overflow-y-auto px-4 md:px-8 py-6">
-          {messages.length === 0 ? (
+          {messages.length === 0 && isConversationLoading ? (
+            <div className="max-w-3xl mx-auto space-y-8 py-4 animate-pulse" aria-busy="true" aria-label="Loading conversation">
+              <div className="flex justify-end">
+                <div className="h-10 w-2/5 rounded-3xl bg-gray-100 dark:bg-zinc-800" />
+              </div>
+              <div className="flex gap-3.5">
+                <div className="w-7 h-7 rounded-xl bg-gray-100 dark:bg-zinc-800 shrink-0" />
+                <div className="flex-1 space-y-2.5">
+                  <div className="h-3.5 w-11/12 rounded bg-gray-100 dark:bg-zinc-800" />
+                  <div className="h-3.5 w-4/5 rounded bg-gray-100 dark:bg-zinc-800" />
+                  <div className="h-3.5 w-3/5 rounded bg-gray-100 dark:bg-zinc-800" />
+                </div>
+              </div>
+            </div>
+          ) : messages.length === 0 ? (
             /* Clean, Welcoming ChatGPT / Claude Hero Screen */
             <div className="h-full max-w-2xl mx-auto flex flex-col justify-center items-center text-center px-4 py-8 animate-in fade-in duration-300">
               <div className="w-14 h-14 rounded-2xl bg-white dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700/80 p-2.5 flex items-center justify-center mb-4 shadow-xs">
@@ -287,7 +306,8 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                 );
               })}
 
-              {/* Waiting for the first thinking/answer token: just "Thinking", like ChatGPT / Claude */}
+              {/* Waiting for the first token: a quiet typing indicator. The "Thinking" label only
+                  appears when the model actually thinks (complex requests), like Claude. */}
               {isLoading &&
                 messages[messages.length - 1]?.role === 'assistant' &&
                 !messages[messages.length - 1]?.content &&
@@ -296,8 +316,10 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                     <div className="w-7 h-7 rounded-xl bg-white dark:bg-zinc-800 border border-gray-200/80 dark:border-zinc-700/80 p-1 flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
                       <img src="/logo-chart-transparent.png" alt="Leogix AI" className="w-full h-full object-contain" />
                     </div>
-                    <div className="py-1.5">
-                      <ThinkingBlock isThinking />
+                    <div className="flex items-center gap-1 h-7" role="status" aria-label="Leogix is responding">
+                      <span className="typing-dot" />
+                      <span className="typing-dot" style={{ animationDelay: '150ms' }} />
+                      <span className="typing-dot" style={{ animationDelay: '300ms' }} />
                     </div>
                   </div>
                 )}
@@ -323,7 +345,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                 onKeyDown={handleKeyDown}
                 placeholder="Ask Leogix anything... (Shift+Enter for newline)"
                 rows={1}
-                className="w-full bg-transparent px-4 pt-3.5 pb-2 text-base text-gray-900 dark:text-zinc-100 placeholder-gray-500 dark:placeholder-zinc-400 focus:outline-hidden resize-none min-h-[48px]"
+                className="w-full bg-transparent px-4 pt-3.5 pb-2 text-base text-gray-900 dark:text-zinc-100 placeholder-gray-500 dark:placeholder-zinc-400 focus:outline-hidden resize-none min-h-12"
               />
 
               {/* Bottom Tools inside Input Box */}
@@ -369,6 +391,11 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                 {usage.tier === 'guest' && onLogin && (
                   <button onClick={onLogin} className="underline font-medium">
                     Log in for more
+                  </button>
+                )}
+                {usage.tier === 'free' && onUpgrade && (
+                  <button onClick={onUpgrade} className="underline font-medium">
+                    Upgrade for more
                   </button>
                 )}
               </div>
