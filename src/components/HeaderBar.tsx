@@ -54,7 +54,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   return (
     <header className="h-14 bg-white/90 dark:bg-[#18181b]/90 backdrop-blur-md border-b border-gray-200/80 dark:border-zinc-800/80 px-3.5 sm:px-5 flex items-center justify-between select-none z-20 shrink-0 transition-colors">
       {/* Left: Sidebar toggle + Model Selector */}
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-1 sm:gap-2.5 min-w-0">
         {onToggleSidebar && (
           <button
             onClick={onToggleSidebar}
@@ -82,7 +82,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
         {/* Brand Logo & Name (visible when sidebar collapsed or mobile) */}
         {isSidebarCollapsed && (
-          <div className="flex items-center gap-2 ml-1 mr-1.5">
+          <div className="hidden md:flex items-center gap-2 ml-1 mr-1.5">
             <div className="w-6 h-6 rounded-md flex items-center justify-center shrink-0">
               <img src="/logo-chart-transparent.png" alt="Leogix" className="w-full h-full object-contain" />
             </div>
@@ -94,13 +94,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         )}
 
         {/* Clean Model Selector Dropdown (ChatGPT & Claude style) */}
-        <div className="relative">
+        <div className="relative min-w-0">
           <button
             onClick={() => setIsModelDropdownOpen(!isModelDropdownOpen)}
-            className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-zinc-800/80 text-gray-900 dark:text-zinc-100 text-sm font-medium transition-all group border border-transparent hover:border-gray-200 dark:hover:border-zinc-700/60"
+            className="flex items-center gap-2 px-2 sm:px-2.5 py-1.5 min-w-0 rounded-xl hover:bg-gray-100 dark:hover:bg-zinc-800/80 text-gray-900 dark:text-zinc-100 text-sm font-medium transition-all group border border-transparent hover:border-gray-200 dark:hover:border-zinc-700/60"
           >
             <div className="flex items-center gap-2">
-              <span className="font-semibold tracking-tight text-gray-900 dark:text-zinc-50 text-base">
+              <span className="font-semibold tracking-tight text-gray-900 dark:text-zinc-50 text-base truncate max-w-[42vw] sm:max-w-none">
                 {selectedModel.name}
               </span>
               {selectedModel.badge && (
@@ -118,7 +118,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 className="fixed inset-0 z-40"
                 onClick={() => setIsModelDropdownOpen(false)}
               />
-              <div className="absolute left-0 top-full mt-1.5 w-76 bg-white dark:bg-[#1f1f23] border border-gray-200 dark:border-zinc-700/80 rounded-2xl shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100">
+              <div className="fixed left-3 right-3 top-14 sm:absolute sm:left-0 sm:right-auto sm:top-full sm:mt-1.5 sm:w-76 max-h-[70vh] overflow-y-auto bg-white dark:bg-[#1f1f23] border border-gray-200 dark:border-zinc-700/80 rounded-2xl shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100">
                 <div className="px-3 py-1.5 text-[11px] font-medium text-gray-500 dark:text-zinc-400 border-b border-gray-100 dark:border-zinc-800/80 mb-1">
                   Choose AI Model
                 </div>
@@ -164,13 +164,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       </div>
 
       {/* Right: Actions, Theme Toggle, Artifacts Toggle */}
-      <div className="flex items-center gap-1.5 sm:gap-2">
+      <div className="flex items-center gap-0.5 sm:gap-2 shrink-0">
         {/* Artifacts Canvas Toggle */}
         {(currentMode === 'chat' || currentMode === 'code') && (
           <button
             onClick={onToggleArtifactPanel}
             title={isArtifactPanelOpen ? 'Hide Artifacts Canvas' : 'Show Artifacts Canvas'}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-all ${
+            // Phones: only shown once there is something to open in the canvas
+            className={`${hasArtifacts || isArtifactPanelOpen ? 'flex' : 'hidden sm:flex'} items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-all ${
               isArtifactPanelOpen
                 ? 'bg-orange-500/10 text-orange-600 dark:text-orange-400 border border-orange-500/20 font-semibold'
                 : 'text-gray-600 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800/70 border border-transparent'
@@ -189,7 +190,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           <button
             onClick={onToggleTheme}
             title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="p-2 rounded-xl text-gray-600 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800/70 transition-colors"
+            className="hidden sm:inline-flex p-2 rounded-xl text-gray-600 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800/70 transition-colors"
           >
             {theme === 'dark' ? (
               <Sun className="w-4 h-4 text-amber-400" />

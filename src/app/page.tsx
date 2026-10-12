@@ -22,6 +22,7 @@ import { extractArtifacts } from '@/utils/artifacts';
 import { readSSE } from '@/utils/sse';
 import { uuid } from '@/utils/id';
 import { useUsage } from '@/hooks/useUsage';
+import { useIsMobile } from '@/hooks/useIsMobile';
 
 // Like ChatGPT: after a few guest replies, suggest logging in (once per visit)
 const GUEST_NUDGE_AFTER_REPLIES = 3;
@@ -117,6 +118,10 @@ function LeogixApp() {
 
   // UI Navigation toggles
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  // Phones: the sidebar is a drawer that starts closed
+  const isMobile = useIsMobile();
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const closeMobileSidebar = useCallback(() => setIsMobileSidebarOpen(false), []);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isUpgradeOpen, setIsUpgradeOpen] = useState(false);
@@ -432,7 +437,7 @@ function LeogixApp() {
 
       if (artifacts.length > 0) {
         setActiveArtifact(artifacts[0]);
-        setIsArtifactPanelOpen(true);
+        if (!isMobile) setIsArtifactPanelOpen(true);
       }
 
       if (!user) {
@@ -552,7 +557,7 @@ function LeogixApp() {
   useEffect(() => stopStreaming, [stopStreaming]);
 
   return (
-    <div className="flex h-screen w-screen bg-white dark:bg-[#18181b] text-zinc-900 dark:text-zinc-100 overflow-hidden font-sans transition-colors duration-200">
+    <div className="flex h-dvh w-full bg-white dark:bg-[#18181b] text-zinc-900 dark:text-zinc-100 overflow-hidden font-sans transition-colors duration-200">
       {/* 1. Collapsible Minimal Sidebar with User Auth */}
       <Sidebar
         currentMode={currentMode}
@@ -564,16 +569,31 @@ function LeogixApp() {
         }}
         sessions={sessions}
         activeSessionId={activeSessionId}
-        onSelectSession={handleSelectSession}
-        onNewSession={handleNewSession}
+        onSelectSession={(id) => {
+          handleSelectSession(id);
+          closeMobileSidebar();
+        }}
+        onNewSession={() => {
+          handleNewSession();
+          closeMobileSidebar();
+        }}
         onDeleteSession={handleDeleteSession}
-        isCollapsed={isSidebarCollapsed}
+        isCollapsed={isSidebarCollapsed && !isMobile}
+        isMobile={isMobile}
+        mobileOpen={isMobileSidebarOpen}
+        onCloseMobile={closeMobileSidebar}
         onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-        onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenSettings={() => {
+          closeMobileSidebar();
+          setIsSettingsOpen(true);
+        }}
         onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
         theme={theme}
         onToggleTheme={toggleTheme}
-        onUpgrade={openUpgrade}
+        onUpgrade={() => {
+          closeMobileSidebar();
+          openUpgrade();
+        }}
       />
 
       {/* Main Center Stage */}
@@ -590,8 +610,11 @@ function LeogixApp() {
           onOpenSettings={() => setIsSettingsOpen(true)}
           theme={theme}
           onToggleTheme={toggleTheme}
-          isSidebarCollapsed={isSidebarCollapsed}
-          onToggleSidebar={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+          // On phones the header always shows the "open menu" button, logo and new-chat button
+          isSidebarCollapsed={isMobile || isSidebarCollapsed}
+          onToggleSidebar={() =>
+            isMobile ? setIsMobileSidebarOpen(true) : setIsSidebarCollapsed(!isSidebarCollapsed)
+          }
           onNewSession={handleNewSession}
         />
 

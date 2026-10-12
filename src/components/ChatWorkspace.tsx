@@ -123,7 +123,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
         }`}
       >
         {/* Messages Stream OR Welcome Screen */}
-        <div className="flex-1 overflow-y-auto px-4 md:px-8 py-6">
+        <div className="flex-1 overflow-y-auto px-3 sm:px-4 md:px-8 py-4 sm:py-6">
           {messages.length === 0 && isConversationLoading ? (
             <div className="max-w-3xl mx-auto space-y-8 py-4 animate-pulse" aria-busy="true" aria-label="Loading conversation">
               <div className="flex justify-end">
@@ -239,7 +239,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
 
                       {/* Micro actions under assistant response (once the answer is done) */}
                       {!isUser && message.content && !isStreamingThis && (
-                        <div className="flex items-center gap-2 mt-2 text-xs text-gray-400 dark:text-zinc-500">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-2 text-xs text-gray-400 dark:text-zinc-500">
                           <button
                             onClick={() => handleCopyMessage(message.id, message.content)}
                             className="flex items-center gap-1 hover:text-gray-900 dark:hover:text-zinc-100 transition-colors p-1 rounded-md"
@@ -330,7 +330,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
         </div>
 
         {/* Clean, Floating ChatGPT & Claude style Prompt Input Bar */}
-        <div className="px-4 md:px-8 pb-4 pt-1 bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-md shrink-0">
+        <div className="px-3 sm:px-4 md:px-8 pb-[max(1rem,env(safe-area-inset-bottom))] pt-1 bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-md shrink-0">
           <div className="max-w-3xl mx-auto">
             {/* Input Container (Claude / ChatGPT style rounded pill container) */}
             <div className="relative rounded-2xl bg-white dark:bg-[#202024] border border-gray-200 dark:border-zinc-700/80 shadow-md shadow-gray-200/50 dark:shadow-black/20 focus-within:border-orange-500 dark:focus-within:border-orange-500 focus-within:ring-2 focus-within:ring-orange-500/20 transition-all">
@@ -343,7 +343,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                   e.target.style.height = `${Math.min(e.target.scrollHeight, 180)}px`;
                 }}
                 onKeyDown={handleKeyDown}
-                placeholder="Ask Leogix anything... (Shift+Enter for newline)"
+                placeholder="Ask Leogix anything…"
                 rows={1}
                 className="w-full bg-transparent px-4 pt-3.5 pb-2 text-base text-gray-900 dark:text-zinc-100 placeholder-gray-500 dark:placeholder-zinc-400 focus:outline-hidden resize-none min-h-12"
               />
@@ -410,7 +410,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
 
       {/* Right Column: Code Canvas / Artifact Inspector */}
       {isArtifactPanelOpen && (
-        <div className="hidden lg:block w-2/5 xl:w-5/12 h-full border-l border-gray-200/80 dark:border-zinc-800/80 animate-in fade-in slide-in-from-right duration-200">
+        <div className="fixed inset-0 z-40 bg-white dark:bg-[#141417] lg:static lg:z-auto lg:block lg:w-2/5 xl:w-5/12 h-dvh lg:h-full lg:border-l border-gray-200/80 dark:border-zinc-800/80 animate-in fade-in slide-in-from-right duration-200">
           <ArtifactPanel
             artifact={activeArtifact}
             allArtifacts={messages.flatMap((m) => m.artifacts || [])}

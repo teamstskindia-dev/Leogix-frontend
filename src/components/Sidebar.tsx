@@ -31,6 +31,10 @@ interface SidebarProps {
   theme?: 'light' | 'dark';
   onToggleTheme?: () => void;
   onUpgrade?: () => void;
+  // Phones: the sidebar is an off-canvas drawer
+  isMobile?: boolean;
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -45,6 +49,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   theme = 'dark',
   onToggleTheme,
   onUpgrade,
+  isMobile = false,
+  mobileOpen = false,
+  onCloseMobile,
 }) => {
   const { user, logout, openAuthModal } = useAuth();
   const isPro = user?.plan === 'pro' && (!user.planExpiresAt || new Date(user.planExpiresAt) > new Date());
@@ -60,10 +67,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
   })).filter((g) => g.items.length > 0);
 
   return (
+    <>
+    {/* Mobile: dim the chat behind the open drawer; tapping it closes the drawer */}
+    {isMobile && mobileOpen && (
+      <div className="fixed inset-0 z-30 bg-black/40 md:hidden animate-in fade-in duration-150" onClick={onCloseMobile} aria-hidden="true" />
+    )}
     <aside
-      className={`relative h-full flex flex-col bg-gray-50/95 dark:bg-[#121215] border-r border-gray-200/80 dark:border-zinc-800/80 transition-all duration-200 select-none z-30 shrink-0 ${
-        isCollapsed ? 'w-16' : 'w-64 sm:w-68'
-      }`}
+      inert={isMobile && !mobileOpen}
+      className={`fixed md:relative inset-y-0 left-0 z-40 md:z-30 h-full flex flex-col bg-gray-50 dark:bg-[#121215] md:bg-gray-50/95 border-r border-gray-200/80 dark:border-zinc-800/80 transition-[transform,width] duration-200 select-none shrink-0 ${
+        mobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
+      } md:translate-x-0 md:shadow-none ${isCollapsed ? 'w-[85vw] max-w-72 md:w-16' : 'w-[85vw] max-w-72 md:w-64'}`}
     >
       {/* Top Header: Logo / Workspace Switcher & Collapse */}
       <div className="p-3 border-b border-gray-200/60 dark:border-zinc-800/60 flex items-center justify-between">
@@ -90,10 +103,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             </div>
 
-            {/* Collapse toggle */}
+            {/* Collapse toggle (closes the drawer on phones) */}
             <button
-              onClick={onToggleCollapse}
-              title="Collapse sidebar"
+              onClick={() => (isMobile ? onCloseMobile?.() : onToggleCollapse())}
+              title={isMobile ? 'Close sidebar' : 'Collapse sidebar'}
               className="p-1.5 text-gray-400 hover:text-gray-700 dark:text-zinc-500 dark:hover:text-zinc-200 hover:bg-gray-200/60 dark:hover:bg-zinc-800/60 rounded-lg transition-colors shrink-0"
             >
               <PanelLeftClose className="w-4 h-4" />
@@ -370,6 +383,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
     </aside>
+    </>
   );
 };
 
