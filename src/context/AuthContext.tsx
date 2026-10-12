@@ -26,7 +26,10 @@ interface AuthContextType {
   checkEmail: (email: string) => Promise<{ exists?: boolean; methods?: string[]; error?: string }>;
   loginWithGoogle: (credential: string) => Promise<AuthResult>;
   login: (email: string, password: string) => Promise<AuthResult>;
+  // Starts sign-up: emails a 6-digit code (no account yet)
   register: (email: string, password: string, name?: string) => Promise<AuthResult>;
+  verifySignup: (email: string, code: string) => Promise<AuthResult>;
+  resendSignupCode: (email: string) => Promise<AuthResult>;
   forgotPassword: (email: string) => Promise<AuthResult>;
   resendVerification: () => Promise<AuthResult>;
   logout: () => Promise<void>;
@@ -144,8 +147,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = (email: string, password: string) =>
     sessionCall('/api/auth/login', { email, password }, 'Incorrect email or password');
 
-  const register = (email: string, password: string, name?: string) =>
-    sessionCall('/api/auth/register', { email, password, name }, 'Could not create your account');
+  // Sign-up is two steps: register() emails a 6-digit code, verifySignup() creates the account
+  const register = async (email: string, password: string, name?: string): Promise<AuthResult> => {
+    try {
+      const { res, data } = await postJson('/api/auth/register', { email, password, name });
+      return res.ok ? { success: true } : { success: false, error: data.error || 'Could not start sign-up' };
+    } catch {
+      return networkError;
+    }
+  };
+
+  const verifySignup = (email: string, code: string) =>
+    sessionCall('/api/auth/register/verify', { email, code }, 'Could not verify the code');
 
   const loginWithGoogle = (credential: string) =>
     sessionCall('/api/auth/google', { credential }, 'Google sign-in failed. Please try again.');
@@ -163,6 +176,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     simpleCall('/api/auth/forgot-password', { email }, 'Could not send the reset email');
 
   const resendVerification = () => simpleCall('/api/auth/resend-verification', {}, 'Could not send the email');
+
+  const resendSignupCode = (email: string) =>
+    simpleCall('/api/auth/register/resend', { email }, 'Could not resend the code');
 
   const logout = useCallback(async () => {
     try {
@@ -196,6 +212,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loginWithGoogle,
         login,
         register,
+        verifySignup,
+        resendSignupCode,
         forgotPassword,
         resendVerification,
         logout,

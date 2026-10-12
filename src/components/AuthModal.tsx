@@ -19,7 +19,9 @@ interface AuthModalProps {
 //   2c. Google-only account -> "Continue with Google"
 // "Continue with Google" is also offered on the first step.
 //   Forgot password: "password" step -> "forgot" (confirm email) -> "forgot-sent"
-type Step = 'email' | 'password' | 'create' | 'google' | 'forgot' | 'forgot-sent';
+//   Sign-up: "create" (name + password) -> "verify-code" (6-digit code from email) -> account created
+type Step = 'email' | 'password' | 'create' | 'verify-code' | 'google' | 'forgot' | 'forgot-sent';
+const RESEND_COOLDOWN_S = 30;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD = 8;
@@ -28,7 +30,7 @@ const inputClass =
   'w-full px-4 py-3 bg-white dark:bg-zinc-900/80 border border-zinc-300 dark:border-zinc-700 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 transition-all text-zinc-900 dark:text-zinc-100 placeholder-zinc-400';
 
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialTab = 'login', theme }) => {
-  const { user, login, register, checkEmail, loginWithGoogle, forgotPassword } = useAuth();
+  const { user, login, register, verifySignup, resendSignupCode, checkEmail, loginWithGoogle, forgotPassword } = useAuth();
   const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -36,6 +38,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialTa
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [code, setCode] = useState('');
+  const [infoMsg, setInfoMsg] = useState('');
+  const [resendIn, setResendIn] = useState(0);
+  const codeRef = useRef<HTMLInputElement>(null);
+
+  // Countdown for "Resend code"
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const t = setTimeout(() => setResendIn((n) => n - 1), 1000);
+    return () => clearTimeout(t);
+  }, [resendIn]);
   const passwordRef = useRef<HTMLInputElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
 
@@ -119,6 +132,43 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialTa
         setPassword('');
       }
       setErrorMsg(res.error || 'Could not create your account');
+      return;
+    }
+    // Code sent: the account is only created once the user proves they own this inbox
+    setCode('');
+    setInfoMsg('');
+    setResendIn(RESEND_COOLDOWN_S);
+    setStep('verify-code');
+    setTimeout(() => codeRef.current?.focus(), 50);
+  };
+
+  const handleVerifyCode = async () => {
+    const digits = code.replace(/\D/g, '');
+    if (digits.length !== 6) {
+      setErrorMsg('Enter the 6-digit code from your email.');
+      return;
+    }
+    const res = await verifySignup(email, digits);
+    if (!res.success) {
+      setErrorMsg(res.error || 'That code is incorrect.');
+      // Too many attempts / expired: the sign-up was cancelled, go back to set the password again
+      if (res.error?.toLowerCase().includes('start signing up again')) {
+        setStep('create');
+        setPassword('');
+      }
+    }
+  };
+
+  const handleResendCode = async () => {
+    setErrorMsg('');
+    setInfoMsg('');
+    const res = await resendSignupCode(email);
+    if (res.success) {
+      setInfoMsg(`A new code was sent to ${email}.`);
+      setResendIn(RESEND_COOLDOWN_S);
+      setCode('');
+    } else {
+      setErrorMsg(res.error || 'Could not resend the code');
     }
   };
 
@@ -131,6 +181,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialTa
       if (step === 'email') await handleEmailContinue();
       else if (step === 'password') await handleLogin();
       else if (step === 'create') await handleRegister();
+      else if (step === 'verify-code') await handleVerifyCode();
       else if (step === 'forgot') {
         const res = await forgotPassword(email);
         if (res.success) setStep('forgot-sent');
@@ -148,6 +199,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialTa
     google: 'Continue with Google',
     forgot: 'Reset your password',
     'forgot-sent': 'Check your inbox',
+    'verify-code': 'Check your email',
   }[step];
 
   const subheading = {
@@ -157,6 +209,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialTa
     google: 'This account signs in with Google.',
     forgot: "We'll email you a link to choose a new password.",
     'forgot-sent': `If an account exists for ${email}, a reset link is on its way. It expires in 30 minutes.`,
+    'verify-code': `We sent a 6-digit code to ${email}. Enter it to finish creating your account.`,
   }[step];
 
   const passwordField = (autoComplete: 'current-password' | 'new-password') => (
@@ -298,6 +351,35 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialTa
                   Forgot password?
                 </button>
               </div>
+            </>
+          )}
+          {step === 'verify-code' && (
+            <>
+              <input
+                ref={codeRef}
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]*"
+                maxLength={6}
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="000000"
+                aria-label="6-digit verification code"
+                className={`${inputClass} text-center text-2xl tracking-[0.5em] font-mono`}
+              />
+              <div className="flex justify-between items-center px-1 text-xs text-zinc-500 dark:text-zinc-400">
+                <span>The code expires in 10 minutes.</span>
+                <button
+                  type="button"
+                  onClick={handleResendCode}
+                  disabled={resendIn > 0 || isSubmitting}
+                  className="text-orange-600 dark:text-orange-400 hover:underline disabled:text-zinc-400 disabled:no-underline"
+                >
+                  {resendIn > 0 ? `Resend code in ${resendIn}s` : 'Resend code'}
+                </button>
+              </div>
+              {infoMsg && <p className="text-xs text-emerald-600 dark:text-emerald-400 px-1">{infoMsg}</p>}
             </>
           )}
           {step === 'create' && (
