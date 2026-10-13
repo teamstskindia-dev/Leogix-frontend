@@ -157,7 +157,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, t
                             : 'Pro (no expiry)'
                           : 'Free plan'}
                       </span>
-                      {onUpgrade && (
+                      {/* {onUpgrade && (
                         <button
                           className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-orange-600 hover:bg-orange-700 text-white"
                           onClick={() => {
@@ -167,7 +167,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, t
                         >
                           {isPro ? 'Renew / extend' : 'Upgrade to Pro'}
                         </button>
-                      )}
+                      )} */}
                     </div>
                     <div className={row}>
                       {user.emailVerified ? (

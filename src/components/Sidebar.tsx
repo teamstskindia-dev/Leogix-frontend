@@ -263,7 +263,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ) : (
           <div className="flex flex-col gap-2">
             {/* ChatGPT-style upgrade entry point for free users */}
-            {user && !isPro && onUpgrade && (
+            {/* {user && !isPro && onUpgrade && (
               <button
                 onClick={onUpgrade}
                 className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-gray-200/60 dark:hover:bg-zinc-800/60 transition-colors text-left"
@@ -276,7 +276,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="block text-[11px] text-gray-500 dark:text-zinc-400 truncate">More messages and top models</span>
                 </span>
               </button>
-            )}
+            )} */}
             {user ? (
               <div className="flex items-center justify-between p-1">
                 {/* User Profile (ChatGPT Style) */}
