@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { X, Eye, EyeOff, ArrowLeft } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { GoogleSignInButton } from './GoogleSignInButton';
+import { useFeatures } from '@/hooks/useFeatures';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -32,6 +33,8 @@ const inputClass =
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialTab = 'login', theme }) => {
   const { user, login, register, verifySignup, resendSignupCode, checkEmail, loginWithGoogle, forgotPassword } = useAuth();
   const [step, setStep] = useState<Step>('email');
+  // Until email delivery is set up on the server, only Google sign-in is offered
+  const emailAuth = useFeatures().emailAuth === true;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -283,7 +286,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialTa
             <GoogleSignInButton onCredential={handleGoogleCredential} theme={theme} disabled={isSubmitting} />
           </div>
         )}
-        {step === 'email' && (process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || process.env.NODE_ENV !== 'production') && (
+        {step === 'email' && emailAuth && (process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || process.env.NODE_ENV !== 'production') && (
           <div className="flex items-center gap-3 my-4 text-[11px] font-medium uppercase tracking-wider text-zinc-400">
             <div className="h-px flex-1 bg-zinc-200 dark:bg-zinc-800" />
             or
@@ -291,6 +294,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialTa
           </div>
         )}
 
+        {(step !== 'email' || emailAuth) && (
         <form onSubmit={handleSubmit} className="space-y-3" noValidate>
           {step === 'email' ? (
             <input
@@ -410,6 +414,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialTa
           </button>
           )}
         </form>
+        )}
 
         {step === 'create' && (
           <p className="mt-4 text-center text-[11px] text-zinc-500 dark:text-zinc-400">

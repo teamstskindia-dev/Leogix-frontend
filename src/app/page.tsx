@@ -23,6 +23,7 @@ import { readSSE } from '@/utils/sse';
 import { uuid } from '@/utils/id';
 import { useUsage } from '@/hooks/useUsage';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import { useFeatures } from '@/hooks/useFeatures';
 
 // Like ChatGPT: after a few guest replies, suggest logging in (once per visit)
 const GUEST_NUDGE_AFTER_REPLIES = 3;
@@ -126,6 +127,9 @@ function LeogixApp() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isUpgradeOpen, setIsUpgradeOpen] = useState(false);
   const openUpgrade = useCallback(() => setIsUpgradeOpen(true), []);
+  // Upgrade is only offered once payments are set up on the backend
+  const { payments } = useFeatures();
+  const upgradeHandler = payments ? openUpgrade : undefined;
 
   // Theme Management (Light / Dark)
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
@@ -377,7 +381,7 @@ function LeogixApp() {
         // Guest used up today's free messages: offer login, like ChatGPT
         if (res.status === 429 && data.code === 'quota_exceeded' && data.scope === 'guest') openAuthModal('login');
         // Free user out of messages: show the plans, like ChatGPT
-        if (res.status === 429 && data.code === 'quota_exceeded' && data.scope === 'free') setIsUpgradeOpen(true);
+        if (res.status === 429 && data.code === 'quota_exceeded' && data.scope === 'free' && payments) setIsUpgradeOpen(true);
         updateMessage(
           assistantMsgId,
           errorMessage(assistantMsgId, data.error || 'Something went wrong. Please try again.')
@@ -590,10 +594,13 @@ function LeogixApp() {
         onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
         theme={theme}
         onToggleTheme={toggleTheme}
-        onUpgrade={() => {
-          closeMobileSidebar();
-          openUpgrade();
-        }}
+        onUpgrade={
+          upgradeHandler &&
+          (() => {
+            closeMobileSidebar();
+            upgradeHandler();
+          })
+        }
       />
 
       {/* Main Center Stage */}
@@ -627,7 +634,7 @@ function LeogixApp() {
             onStop={stopStreaming}
             usage={usage}
             onLogin={() => openAuthModal('login')}
-            onUpgrade={openUpgrade}
+            onUpgrade={upgradeHandler}
             selectedModel={selectedModel}
             activeArtifact={activeArtifact}
             onSelectArtifact={(art) => setActiveArtifact(art)}
@@ -658,7 +665,7 @@ function LeogixApp() {
         onClose={() => setIsSettingsOpen(false)}
         theme={theme}
         onToggleTheme={toggleTheme}
-        onUpgrade={openUpgrade}
+        onUpgrade={upgradeHandler}
       />
 
       {/* Plans & payment (Razorpay) */}
