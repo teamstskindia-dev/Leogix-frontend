@@ -104,7 +104,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 {selectedModel.name}
               </span>
               {selectedModel.badge && (
-                <span className="hidden md:inline-flex text-xs font-normal px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-600 dark:text-orange-400 font-sans">
+                <span className="hidden xl:inline-flex whitespace-nowrap text-xs font-normal px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-600 dark:text-orange-400 font-sans">
                   {selectedModel.badge}
                 </span>
               )}
@@ -178,7 +178,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             }`}
           >
             <Columns className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Canvas</span>
+            <span className="hidden lg:inline">Canvas</span>
             {hasArtifacts && (
               <span className="w-1.5 h-1.5 rounded-full bg-[#F75831]" />
             )}
@@ -220,7 +220,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </button>
             <button
               onClick={() => openAuthModal('register')}
-              className="hidden sm:inline-flex px-3 py-1.5 rounded-full text-xs font-semibold border border-gray-300 dark:border-zinc-700 text-gray-900 dark:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors"
+              className="hidden lg:inline-flex whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold border border-gray-300 dark:border-zinc-700 text-gray-900 dark:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors"
             >
               Sign up for free
             </button>

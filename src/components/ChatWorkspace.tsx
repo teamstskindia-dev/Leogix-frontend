@@ -140,7 +140,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
             </div>
           ) : messages.length === 0 ? (
             /* Clean, Welcoming ChatGPT / Claude Hero Screen */
-            <div className="h-full max-w-2xl mx-auto flex flex-col justify-center items-center text-center px-4 py-8 animate-in fade-in duration-300">
+            <div className="min-h-full max-w-2xl mx-auto flex flex-col justify-center items-center text-center px-4 py-8 animate-in fade-in duration-300">
               <div className="w-14 h-14 rounded-2xl bg-white dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700/80 p-2.5 flex items-center justify-center mb-4 shadow-xs">
                 <img src="/logo-chart-transparent.png" alt="Leogix" className="w-full h-full object-contain" />
               </div>
