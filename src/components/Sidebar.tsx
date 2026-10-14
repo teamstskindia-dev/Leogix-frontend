@@ -12,9 +12,18 @@ import {
   LogIn,
   LogOut,
   Sparkles,
+  X,
 } from 'lucide-react';
 import { AppMode, DATE_GROUPS, Session } from '@/types';
 import { useAuth } from '@/context/AuthContext';
+import { useChatSearch, type ChatSearchResult } from '@/hooks/useChatSearch';
+
+const SEARCH_RANGES: { label: string; days: number | null }[] = [
+  { label: 'All', days: null },
+  { label: '7 days', days: 7 },
+  { label: '30 days', days: 30 },
+  { label: '90 days', days: 90 },
+];
 
 interface SidebarProps {
   currentMode?: AppMode;
@@ -56,10 +65,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { user, logout, openAuthModal } = useAuth();
   const isPro = user?.plan === 'pro' && (!user.planExpiresAt || new Date(user.planExpiresAt) > new Date());
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchDays, setSearchDays] = useState<number | null>(null);
+  // 2+ characters: search titles and everything said in the user's chats on the server
+  const search = useChatSearch(searchQuery, searchDays, !!user);
 
   const filteredSessions = sessions.filter((s) =>
     s.title.toLowerCase().includes(searchQuery.toLowerCase())
   );
+
+  const openSearchResult = (id: string) => {
+    onSelectSession(id);
+    setSearchQuery('');
+  };
 
   const groupedSessions = DATE_GROUPS.map((group) => ({
     group,
@@ -147,10 +164,38 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search history..."
-                className="w-full bg-white dark:bg-zinc-900/40 border border-gray-200/80 dark:border-zinc-800 focus:border-orange-500 dark:focus:border-orange-500 rounded-xl px-2.5 py-1.5 pl-8 text-sm text-gray-900 dark:text-zinc-100 placeholder-gray-400 dark:placeholder-zinc-500 focus:outline-hidden transition-colors"
+                onKeyDown={(e) => e.key === 'Escape' && setSearchQuery('')}
+                placeholder={user ? 'Search chats...' : 'Search history...'}
+                aria-label="Search chats"
+                className="w-full bg-white dark:bg-zinc-900/40 border border-gray-200/80 dark:border-zinc-800 focus:border-orange-500 dark:focus:border-orange-500 rounded-xl px-2.5 py-1.5 pl-8 pr-7 text-sm text-gray-900 dark:text-zinc-100 placeholder-gray-400 dark:placeholder-zinc-500 focus:outline-hidden transition-colors"
               />
+              {searchQuery && (
+                <button
+                  onClick={() => setSearchQuery('')}
+                  title="Clear search"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-400 hover:text-gray-700 dark:text-zinc-500 dark:hover:text-zinc-200"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
+            {search.active && (
+              <div className="flex gap-1 overflow-x-auto" role="group" aria-label="Search time range">
+                {SEARCH_RANGES.map((r) => (
+                  <button
+                    key={r.label}
+                    onClick={() => setSearchDays(r.days)}
+                    className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-medium border transition-colors ${
+                      searchDays === r.days
+                        ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-900 dark:border-zinc-100'
+                        : 'border-gray-200 dark:border-zinc-700 text-gray-600 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-800'
+                    }`}
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -178,7 +223,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             )}
 
-            {groupedSessions.map(({ group, items }) => (
+            {search.active ? (
+              <SearchResults
+                query={searchQuery}
+                results={search.results}
+                isSearching={search.isSearching}
+                failed={search.failed}
+                activeSessionId={activeSessionId}
+                onOpen={openSearchResult}
+              />
+            ) : groupedSessions.map(({ group, items }) => (
               <div key={group}>
                 <div className="text-xs font-semibold text-gray-500 dark:text-zinc-400 px-2.5 mb-1.5">
                   {group}
@@ -429,3 +483,86 @@ const SessionRow: React.FC<SessionRowProps> = ({
   );
 };
 
+
+function searchDateLabel(iso: string) {
+  const date = new Date(iso);
+  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((startOfDay(new Date()) - startOfDay(date)) / 86_400_000);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return `${days} days ago`;
+  return date.toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    ...(date.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }),
+  });
+}
+
+/** Wraps every searched word in the text with <mark>. */
+function Highlight({ text, query }: { text: string; query: string }) {
+  const words = query.trim().split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (!text || words.length === 0) return <>{text}</>;
+  const parts = text.split(new RegExp(`(${words.join('|')})`, 'gi'));
+  return (
+    <>
+      {parts.map((part, i) =>
+        i % 2 === 1 ? (
+          <mark key={i} className="bg-orange-200/70 dark:bg-orange-500/30 text-inherit rounded-sm px-0.5">
+            {part}
+          </mark>
+        ) : (
+          <React.Fragment key={i}>{part}</React.Fragment>
+        )
+      )}
+    </>
+  );
+}
+
+const SearchResults: React.FC<{
+  query: string;
+  results: ChatSearchResult[];
+  isSearching: boolean;
+  failed: boolean;
+  activeSessionId: string;
+  onOpen: (id: string) => void;
+}> = ({ query, results, isSearching, failed, activeSessionId, onOpen }) => {
+  if (results.length === 0) {
+    return (
+      <p className="px-2.5 py-6 text-center text-xs text-gray-500 dark:text-zinc-400">
+        {isSearching ? 'Searching…' : failed ? "Couldn't search right now. Please try again." : 'No chats found.'}
+      </p>
+    );
+  }
+  return (
+    <div>
+      <div className="text-xs font-semibold text-gray-500 dark:text-zinc-400 px-2.5 mb-1.5">
+        {isSearching ? 'Searching…' : `${results.length} ${results.length === 1 ? 'chat' : 'chats'}`}
+      </div>
+      <div className="space-y-0.5">
+        {results.map((r) => (
+          <button
+            key={r.id}
+            onClick={() => onOpen(r.id)}
+            className={`w-full text-left px-3 py-2 rounded-xl transition-colors ${
+              activeSessionId === r.id
+                ? 'bg-zinc-200/80 dark:bg-zinc-800'
+                : 'hover:bg-zinc-100 dark:hover:bg-zinc-800/50'
+            }`}
+          >
+            <span className="flex items-baseline justify-between gap-2">
+              <span className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                <Highlight text={r.title} query={query} />
+              </span>
+              <span className="shrink-0 text-[10px] text-gray-400 dark:text-zinc-500">{searchDateLabel(r.updatedAt)}</span>
+            </span>
+            {r.snippet && (
+              <span className="mt-0.5 block text-xs leading-snug text-gray-500 dark:text-zinc-400 line-clamp-2 break-words">
+                <Highlight text={r.snippet} query={query} />
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+};
