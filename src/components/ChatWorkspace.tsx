@@ -11,12 +11,24 @@ import {
   Terminal,
   Layers,
   Lightbulb,
+  Mic,
 } from 'lucide-react';
 import { ChatMessage, CodeArtifact } from '@/types';
 import { ArtifactPanel } from './ArtifactPanel';
 import { MarkdownMessage } from './MarkdownMessage';
 import { ThinkingBlock } from './ThinkingBlock';
 import type { Usage } from '@/hooks/useUsage';
+import { useTypewriter } from '@/hooks/useTypewriter';
+import { useSpeechToText } from '@/hooks/useSpeechToText';
+
+/** Assistant reply; one received in this session types itself out as it streams in. */
+const AssistantText: React.FC<{
+  message: ChatMessage;
+  onOpenArtifact: (art: CodeArtifact) => void;
+}> = ({ message, onOpenArtifact }) => {
+  const { text } = useTypewriter(message.id, message.content, !!message.animate);
+  return <MarkdownMessage content={text} artifacts={message.artifacts} onOpenArtifact={onOpenArtifact} />;
+};
 
 interface ChatWorkspaceProps {
   messages: ChatMessage[];
@@ -55,15 +67,65 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  // Whether the user is reading the latest message (then new text keeps it in view)
+  const pinnedToBottomRef = useRef(true);
 
-  // Auto-scroll on new message
+  // Voice typing: what was already in the box stays, spoken words are appended live
+  const voiceBaseRef = useRef('');
+  // Off once the message is sent, so words the browser settles late don't refill the box
+  const acceptVoiceRef = useRef(false);
+  const voice = useSpeechToText((finalText, interimText) => {
+    if (acceptVoiceRef.current) setInputText(voiceBaseRef.current + finalText + interimText);
+  });
+  const toggleVoice = () => {
+    if (voice.isListening) {
+      voice.stop();
+      return;
+    }
+    voiceBaseRef.current = inputText.trim() ? `${inputText.trimEnd()} ` : '';
+    acceptVoiceRef.current = true;
+    voice.start();
+  };
+  const hasMessages = messages.length > 0;
+
+  // Auto-scroll when a new message is added
   useEffect(() => {
+    pinnedToBottomRef.current = true;
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  }, [messages.length]);
+
+  // While a reply types itself out, follow it, unless the user scrolled up to read
+  useEffect(() => {
+    const content = contentRef.current;
+    if (!content || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      const scroller = scrollerRef.current;
+      if (scroller && pinnedToBottomRef.current) scroller.scrollTop = scroller.scrollHeight;
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [hasMessages]);
+
+  // Grow the box with its text (also when voice typing fills it)
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+  }, [inputText]);
+
+  // New chat: ready to type right away (not on phones, where it would pop up the keyboard)
+  useEffect(() => {
+    if (messages.length === 0 && window.matchMedia?.('(pointer: fine)').matches) textareaRef.current?.focus();
+  }, [messages.length]);
 
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!inputText.trim() || isLoading) return;
+    acceptVoiceRef.current = false;
+    if (voice.isListening) voice.stop();
     onSendMessage(inputText);
     setInputText('');
     if (textareaRef.current) {
@@ -122,7 +184,14 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
         }`}
       >
         {/* Messages Stream OR Welcome Screen */}
-        <div className="flex-1 overflow-y-auto px-3 sm:px-4 md:px-8 py-4 sm:py-6">
+        <div
+          ref={scrollerRef}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            pinnedToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+          }}
+          className="flex-1 overflow-y-auto px-3 sm:px-4 md:px-8 py-4 sm:py-6"
+        >
           {messages.length === 0 && isConversationLoading ? (
             <div className="max-w-3xl mx-auto space-y-8 py-4 animate-pulse" aria-busy="true" aria-label="Loading conversation">
               <div className="flex justify-end">
@@ -181,7 +250,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
             </div>
           ) : (
             /* Active Conversation Messages */
-            <div className="max-w-3xl mx-auto space-y-6">
+            <div ref={contentRef} className="max-w-3xl mx-auto space-y-6">
               {messages.map((message, index) => {
                 const isUser = message.role === 'user';
                 // Placeholder reply with nothing yet: the "Thinking" indicator below covers it
@@ -223,9 +292,8 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                               thinkingMs={message.thinkingMs}
                             />
                           )}
-                          <MarkdownMessage
-                            content={message.content}
-                            artifacts={message.artifacts}
+                          <AssistantText
+                            message={message}
                             onOpenArtifact={(art) => {
                               onSelectArtifact(art);
                               if (!isArtifactPanelOpen) onToggleArtifactPanel();
@@ -340,7 +408,27 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
 
               {/* Bottom Tools inside Input Box */}
               <div className="flex items-center justify-between px-3 pb-2.5 pt-1">
-                <div />
+                {/* Voice typing (only where the browser supports it: Chrome, Edge, Safari) */}
+                {voice.isSupported ? (
+                  <button
+                    type="button"
+                    onClick={toggleVoice}
+                    title={voice.isListening ? 'Stop voice typing' : 'Voice typing'}
+                    aria-label={voice.isListening ? 'Stop voice typing' : 'Voice typing'}
+                    aria-pressed={voice.isListening}
+                    className={`h-8 rounded-full flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
+                      voice.isListening
+                        ? 'px-3 bg-rose-500 text-white shadow-xs'
+                        : 'w-8 text-gray-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800'
+                    }`}
+                  >
+                    {voice.isListening && <span className="w-2 h-2 rounded-full bg-white animate-pulse" />}
+                    <Mic className="w-4 h-4" />
+                    {voice.isListening && <span className="text-xs font-medium">Listening…</span>}
+                  </button>
+                ) : (
+                  <div />
+                )}
 
                 {/* Send / Stop Button */}
                 {isLoading && onStop ? (
@@ -372,8 +460,15 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
               </div>
             </div>
 
-            {/* Footer: remaining messages when running low, otherwise the disclaimer */}
-            {usage?.daily.remaining !== null && usage?.daily.remaining !== undefined && usage.daily.remaining <= 3 ? (
+            {/* Footer: voice error, remaining messages when running low, otherwise the disclaimer */}
+            {voice.error ? (
+              <div className="text-center mt-2 text-[11px] text-rose-600 dark:text-rose-400" role="alert">
+                {voice.error}{' '}
+                <button onClick={voice.clearError} className="underline font-medium">
+                  Dismiss
+                </button>
+              </div>
+            ) : usage?.daily.remaining !== null && usage?.daily.remaining !== undefined && usage.daily.remaining <= 3 ? (
               <div className="text-center mt-2 text-[11px] text-amber-700 dark:text-amber-400">
                 {usage.daily.remaining === 0
                   ? "You've reached today's message limit."

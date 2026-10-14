@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { AppMode } from '@/types';
 import { useAuth } from '@/context/AuthContext';
+import { useShortcut } from '@/hooks/useShortcut';
 
 interface HeaderBarProps {
   currentMode?: AppMode;
@@ -40,6 +41,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onNewSession,
 }) => {
   const { user, isLoading: isAuthLoading, openAuthModal } = useAuth();
+  const newChatKeys = useShortcut('Shift', 'O');
+  const sidebarKeys = useShortcut('B');
 
   return (
     <header className="h-14 bg-white/90 dark:bg-[#18181b]/90 backdrop-blur-md border-b border-gray-200/80 dark:border-zinc-800/80 px-3.5 sm:px-5 flex items-center justify-between select-none z-20 shrink-0 transition-colors">
@@ -48,7 +51,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         {onToggleSidebar && (
           <button
             onClick={onToggleSidebar}
-            title={isSidebarCollapsed ? 'Open sidebar (⌘B)' : 'Collapse sidebar (⌘B)'}
+            title={`${isSidebarCollapsed ? 'Open' : 'Collapse'} sidebar (${sidebarKeys})`}
             className="p-1.5 rounded-lg text-gray-500 hover:text-gray-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800/70 transition-colors"
           >
             {isSidebarCollapsed ? (
@@ -63,7 +66,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         {isSidebarCollapsed && onNewSession && (
           <button
             onClick={onNewSession}
-            title="New Chat (⌘N)"
+            title={`New Chat (${newChatKeys})`}
             className="p-1.5 rounded-lg text-gray-500 hover:text-gray-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800/70 transition-colors"
           >
             <Plus className="w-4 h-4" />

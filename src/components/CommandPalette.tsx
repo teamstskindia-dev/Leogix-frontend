@@ -12,6 +12,7 @@ import {
   Moon,
 } from 'lucide-react';
 import { AppMode } from '@/types';
+import { useShortcut } from '@/hooks/useShortcut';
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -35,6 +36,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onToggleTheme,
 }) => {
   const [query, setQuery] = useState('');
+  const newChatKeys = useShortcut('Shift', 'O');
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -58,7 +60,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'New Chat',
       subtitle: 'Start a fresh conversation',
       icon: Plus,
-      shortcut: '⌘N',
+      shortcut: newChatKeys,
       run: () => {
         onNewSession();
         onClose();

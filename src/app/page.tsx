@@ -21,6 +21,7 @@ import { readSSE } from '@/utils/sse';
 import { uuid } from '@/utils/id';
 import { useUsage } from '@/hooks/useUsage';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import { isNewChatShortcut } from '@/hooks/useShortcut';
 import { useFeatures } from '@/hooks/useFeatures';
 
 // Like ChatGPT: after a few guest replies, suggest logging in (once per visit)
@@ -73,6 +74,7 @@ function generateSmartSidebarTitle(prompt: string): string {
 interface ApiConversation {
   id: string;
   title: string;
+  pinnedAt?: string | null;
   updatedAt: string;
   messages?: { content: string }[];
 }
@@ -190,6 +192,7 @@ function LeogixApp() {
             mode: 'chat',
             timestamp: formatTime(c.updatedAt),
             dateGroup: getDateGroup(c.updatedAt),
+            pinned: !!c.pinnedAt,
             modelId: 'auto',
             previewSnippet: c.messages?.[0]?.content?.slice(0, 60) || '',
           }))
@@ -339,6 +342,8 @@ function LeogixApp() {
       role: 'assistant',
       content: '',
       timestamp: formatTime(),
+      // Revealed with a typing effect as it streams in
+      animate: true,
     };
     setChatMessages((prev) =>
       regenerate ? [...prev.slice(0, lastUserIndex + 1), placeholder] : [...prev, userMsg, placeholder]
@@ -488,6 +493,21 @@ function LeogixApp() {
     }
   };
 
+  const handleTogglePin = async (id: string, pinned: boolean) => {
+    updateSession(id, { pinned });
+    try {
+      const res = await fetch(`/api/conversations/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ pinned }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch (err) {
+      console.error('Error pinning conversation:', err);
+      updateSession(id, { pinned: !pinned });
+    }
+  };
+
   const handleRenameSession = async (id: string, title: string) => {
     const oldTitle = sessions.find((s) => s.id === id)?.title;
     updateSession(id, { title });
@@ -527,21 +547,24 @@ function LeogixApp() {
     if (lastUser) void handleSendMessage(lastUser.content, { regenerate: true });
   };
 
-  // Global Keyboard Shortcuts (Cmd+K, Cmd+B, Cmd+N, Cmd+\)
-  const onNewChatShortcut = useEffectEvent(() => handleNewSession());
+  // Global Keyboard Shortcuts (Ctrl/Cmd + K, B, Shift+O, \)
+  const onNewChatShortcut = useEffectEvent(() => {
+    handleNewSession();
+    closeMobileSidebar();
+  });
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;
-      if (e.key === 'k') {
+      if (isNewChatShortcut(e)) {
+        e.preventDefault();
+        onNewChatShortcut();
+      } else if (e.key === 'k') {
         e.preventDefault();
         setIsCommandPaletteOpen((prev) => !prev);
       } else if (e.key === 'b') {
         e.preventDefault();
         setIsSidebarCollapsed((prev) => !prev);
-      } else if (e.key === 'n') {
-        e.preventDefault();
-        onNewChatShortcut();
       } else if (e.key === '\\') {
         e.preventDefault();
         setIsArtifactPanelOpen((prev) => !prev);
@@ -583,6 +606,7 @@ function LeogixApp() {
         }}
         onDeleteSession={handleDeleteSession}
         onRenameSession={handleRenameSession}
+        onTogglePin={handleTogglePin}
         isCollapsed={isSidebarCollapsed && !isMobile}
         isMobile={isMobile}
         mobileOpen={isMobileSidebarOpen}
