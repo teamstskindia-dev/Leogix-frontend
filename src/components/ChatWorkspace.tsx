@@ -391,43 +391,37 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
         <div className="px-3 sm:px-4 md:px-8 pb-[max(1rem,env(safe-area-inset-bottom))] pt-1 bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-md shrink-0">
           <div className="max-w-3xl mx-auto">
             {/* Input Container (Claude / ChatGPT style rounded pill container) */}
-            <div className="relative rounded-2xl bg-white dark:bg-[#202024] border border-gray-200 dark:border-zinc-700/80 shadow-md shadow-gray-200/50 dark:shadow-black/20 focus-within:border-orange-500 dark:focus-within:border-orange-500 focus-within:ring-2 focus-within:ring-orange-500/20 transition-all">
+            {/* One row: the text grows upward, mic and send stay together at the bottom right */}
+            <div className="flex items-end gap-1.5 pl-4 pr-2 py-2 rounded-3xl bg-white dark:bg-[#202024] border border-gray-200 dark:border-zinc-700/80 shadow-md shadow-gray-200/50 dark:shadow-black/20 focus-within:border-orange-500 dark:focus-within:border-orange-500 focus-within:ring-2 focus-within:ring-orange-500/20 transition-all">
               <textarea
                 ref={textareaRef}
                 value={inputText}
-                onChange={(e) => {
-                  setInputText(e.target.value);
-                  e.target.style.height = 'auto';
-                  e.target.style.height = `${Math.min(e.target.scrollHeight, 180)}px`;
-                }}
+                onChange={(e) => setInputText(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder="Ask Leo anything…"
                 rows={1}
-                className="w-full bg-transparent px-4 pt-3.5 pb-2 text-base text-gray-900 dark:text-zinc-100 placeholder-gray-500 dark:placeholder-zinc-400 focus:outline-hidden resize-none min-h-12"
+                className="flex-1 min-w-0 self-center bg-transparent py-1.5 text-base leading-6 text-gray-900 dark:text-zinc-100 placeholder-gray-500 dark:placeholder-zinc-400 focus:outline-hidden resize-none max-h-45"
               />
 
-              {/* Bottom Tools inside Input Box */}
-              <div className="flex items-center justify-between px-3 pb-2.5 pt-1">
+              <div className="flex items-center gap-1 shrink-0">
                 {/* Voice typing (only where the browser supports it: Chrome, Edge, Safari) */}
-                {voice.isSupported ? (
+                {voice.isSupported && (
                   <button
                     type="button"
                     onClick={toggleVoice}
                     title={voice.isListening ? 'Stop voice typing' : 'Voice typing'}
                     aria-label={voice.isListening ? 'Stop voice typing' : 'Voice typing'}
                     aria-pressed={voice.isListening}
-                    className={`h-8 rounded-full flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
+                    className={`h-9 rounded-full flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
                       voice.isListening
                         ? 'px-3 bg-rose-500 text-white shadow-xs'
-                        : 'w-8 text-gray-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800'
+                        : 'w-9 text-gray-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800'
                     }`}
                   >
                     {voice.isListening && <span className="w-2 h-2 rounded-full bg-white animate-pulse" />}
                     <Mic className="w-4 h-4" />
-                    {voice.isListening && <span className="text-xs font-medium">Listening…</span>}
+                    {voice.isListening && <span className="hidden sm:inline text-xs font-medium">Listening…</span>}
                   </button>
-                ) : (
-                  <div />
                 )}
 
                 {/* Send / Stop Button */}
@@ -435,7 +429,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                   <button
                     type="button"
                     onClick={onStop}
-                    className="w-8 h-8 rounded-full flex items-center justify-center bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 hover:opacity-90 active:scale-95 transition-all shadow-xs"
+                    className="w-9 h-9 rounded-full flex items-center justify-center bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 hover:opacity-90 active:scale-95 transition-all shadow-xs"
                     title="Stop generating"
                     aria-label="Stop generating"
                   >
@@ -446,7 +440,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                     type="button"
                     onClick={() => handleSubmit()}
                     disabled={!inputText.trim() || isLoading}
-                    className={`w-8 h-8 rounded-full flex items-center justify-center transition-all active:scale-95 ${
+                    className={`w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 ${
                       inputText.trim() && !isLoading
                         ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer shadow-xs'
                         : 'bg-gray-100 dark:bg-zinc-800 text-gray-400 dark:text-zinc-600 cursor-not-allowed opacity-50'
