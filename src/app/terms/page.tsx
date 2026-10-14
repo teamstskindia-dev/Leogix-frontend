@@ -2,16 +2,16 @@ import type { Metadata } from 'next';
 import { LegalPage } from '../legal/LegalPage';
 import { LEGAL } from '../legal/legal-config';
 
-export const metadata: Metadata = { title: 'Terms of Use | Leogix AI' };
+export const metadata: Metadata = { title: 'Terms of Use | Ask Leo' };
 
 export default function TermsPage() {
   return (
     <LegalPage title="Terms of Use">
       <p>
-        These terms govern your use of Leogix AI, operated by {LEGAL.companyName}. By using the service you agree to them.
+        These terms govern your use of Ask Leo, operated by {LEGAL.companyName}. By using the service you agree to them.
       </p>
 
-      <h2>Using Leogix AI</h2>
+      <h2>Using Ask Leo</h2>
       <ul>
         <li>You must be at least 13 years old (or the minimum age in your country).</li>
         <li>Keep your login secure; you are responsible for activity on your account.</li>
@@ -24,7 +24,7 @@ export default function TermsPage() {
       <h2>AI output</h2>
       <p>
         Replies are generated automatically by AI models and can be wrong, incomplete or out of date. Check important
-        information, and don&apos;t rely on Leogix AI for medical, legal, financial or other professional advice. You are
+        information, and don&apos;t rely on Ask Leo for medical, legal, financial or other professional advice. You are
         responsible for how you use the output.
       </p>
 

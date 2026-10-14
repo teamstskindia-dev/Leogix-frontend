@@ -45,7 +45,7 @@ export function VerifyEmail({ token }: { token: string }) {
     <AuthPageShell title={title} subtitle={subtitle}>
       {state !== 'working' && (
         <Link href="/" className="block text-center text-sm text-orange-600 dark:text-orange-400 hover:underline">
-          Continue to Leogix
+          Continue to Ask Leo
         </Link>
       )}
     </AuthPageShell>

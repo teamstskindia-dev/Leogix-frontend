@@ -10,14 +10,12 @@ import { AuthModal } from '@/components/AuthModal';
 import { UpgradeModal } from '@/components/UpgradeModal';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import {
-  AIModel,
   AppMode,
   ChatMessage,
   CodeArtifact,
   DateGroup,
   Session,
 } from '@/types';
-import { AI_MODELS, modelLabel } from '@/data/mockData';
 import { extractArtifacts } from '@/utils/artifacts';
 import { readSSE } from '@/utils/sse';
 import { uuid } from '@/utils/id';
@@ -75,7 +73,6 @@ function generateSmartSidebarTitle(prompt: string): string {
 interface ApiConversation {
   id: string;
   title: string;
-  model?: string | null;
   updatedAt: string;
   messages?: { content: string }[];
 }
@@ -84,7 +81,6 @@ interface ApiMessage {
   id: string;
   role: string;
   content: string;
-  model?: string | null;
   tokens?: number | null;
   createdAt: string;
 }
@@ -106,7 +102,6 @@ function LeogixApp() {
   } = useAuth();
 
   const [currentMode, setCurrentMode] = useState<AppMode>('chat');
-  const [selectedModel, setSelectedModel] = useState<AIModel>(AI_MODELS[0]);
   const [sessions, setSessions] = useState<Session[]>([]);
   // '' means a fresh, not-yet-saved chat. The conversation is only created when the first message is sent.
   const [activeSessionId, setActiveSessionId] = useState<string>('');
@@ -195,7 +190,7 @@ function LeogixApp() {
             mode: 'chat',
             timestamp: formatTime(c.updatedAt),
             dateGroup: getDateGroup(c.updatedAt),
-            modelId: c.model || AI_MODELS[0].id,
+            modelId: 'auto',
             previewSnippet: c.messages?.[0]?.content?.slice(0, 60) || '',
           }))
         );
@@ -232,7 +227,6 @@ function LeogixApp() {
             id: m.id,
             role: m.role as ChatMessage['role'],
             content: m.content,
-            model: modelLabel(m.model),
             tokenCount: m.tokens ?? undefined,
             timestamp: formatTime(m.createdAt),
             artifacts: m.role === 'assistant' ? extractArtifacts(m.content, m.id) : undefined,
@@ -306,7 +300,7 @@ function LeogixApp() {
             mode: currentMode,
             timestamp: 'Just now',
             dateGroup: 'Today',
-            modelId: selectedModel.id,
+            modelId: 'auto',
             previewSnippet: text.slice(0, 60),
           },
           ...prev,
@@ -319,7 +313,7 @@ function LeogixApp() {
           const updated = {
             ...current,
             previewSnippet: text.slice(0, 60),
-            modelId: selectedModel.id,
+            modelId: 'auto',
             timestamp: 'Just now',
             dateGroup: 'Today' as DateGroup,
           };
@@ -344,8 +338,6 @@ function LeogixApp() {
       id: assistantMsgId,
       role: 'assistant',
       content: '',
-      // With "Auto" the router decides; the real model name arrives in the stream's meta event
-      model: selectedModel.id === 'auto' ? undefined : selectedModel.name,
       timestamp: formatTime(),
     };
     setChatMessages((prev) =>
@@ -360,14 +352,13 @@ function LeogixApp() {
     let accumulated = '';
     let reasoning = '';
     let thinkingStartedAt: number | undefined;
-    let answeringModel: string | undefined;
+    let answeringAttempt: number | undefined;
     try {
       const res = await fetch('/api/chat/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({
           message: text,
-          model: selectedModel.id,
           conversationId,
           history,
           regenerate,
@@ -393,7 +384,7 @@ function LeogixApp() {
       for await (const event of readSSE<{
         chunk?: string;
         title?: string;
-        meta?: { model: string; modelName: string; notice?: string };
+        meta?: { attempt: number; notice?: string };
         reasoning?: string;
         error?: string;
         done?: boolean;
@@ -402,13 +393,13 @@ function LeogixApp() {
           updateSession(conversationId, { title: event.title });
         }
         if (event.meta) {
-          // A new model means the previous one failed before answering: drop its thinking
-          if (answeringModel && answeringModel !== event.meta.model) {
+          // A new attempt means the previous one failed before answering: drop its thinking
+          if (answeringAttempt && answeringAttempt !== event.meta.attempt) {
             reasoning = '';
             thinkingStartedAt = undefined;
           }
-          answeringModel = event.meta.model;
-          updateMessage(assistantMsgId, { model: event.meta.modelName, notice: event.meta.notice, reasoning });
+          answeringAttempt = event.meta.attempt;
+          updateMessage(assistantMsgId, { notice: event.meta.notice, reasoning });
         }
         if (event.reasoning) {
           thinkingStartedAt ??= Date.now();
@@ -464,7 +455,7 @@ function LeogixApp() {
         assistantMsgId,
         accumulated
           ? { content: `${accumulated}\n\n⚠️ Connection lost before the answer finished.` }
-          : errorMessage(assistantMsgId, 'Could not reach Leogix. Check your connection and try again.')
+          : errorMessage(assistantMsgId, 'Could not reach Ask Leo. Check your connection and try again.')
       );
     } finally {
       if (streamAbortRef.current === abortController) streamAbortRef.current = null;
@@ -497,6 +488,22 @@ function LeogixApp() {
     }
   };
 
+  const handleRenameSession = async (id: string, title: string) => {
+    const oldTitle = sessions.find((s) => s.id === id)?.title;
+    updateSession(id, { title });
+    try {
+      const res = await fetch(`/api/conversations/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ title }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch (err) {
+      console.error('Error renaming conversation:', err);
+      if (oldTitle !== undefined) updateSession(id, { title: oldTitle });
+    }
+  };
+
   const handleSelectSession = (id: string) => {
     if (id === activeSessionId) return;
     stopStreaming();
@@ -518,13 +525,6 @@ function LeogixApp() {
   const handleRegenerate = () => {
     const lastUser = [...chatMessages].reverse().find((m) => m.role === 'user');
     if (lastUser) void handleSendMessage(lastUser.content, { regenerate: true });
-  };
-
-  const handleSelectModel = (model: AIModel) => {
-    setSelectedModel(model);
-    if (activeSessionId) {
-      updateSession(activeSessionId, { modelId: model.id });
-    }
   };
 
   // Global Keyboard Shortcuts (Cmd+K, Cmd+B, Cmd+N, Cmd+\)
@@ -582,6 +582,7 @@ function LeogixApp() {
           closeMobileSidebar();
         }}
         onDeleteSession={handleDeleteSession}
+        onRenameSession={handleRenameSession}
         isCollapsed={isSidebarCollapsed && !isMobile}
         isMobile={isMobile}
         mobileOpen={isMobileSidebarOpen}
@@ -608,8 +609,6 @@ function LeogixApp() {
         {/* 2. Header Bar */}
         <HeaderBar
           currentMode={currentMode}
-          selectedModel={selectedModel}
-          onSelectModel={handleSelectModel}
           isArtifactPanelOpen={isArtifactPanelOpen}
           onToggleArtifactPanel={() => setIsArtifactPanelOpen(!isArtifactPanelOpen)}
           hasArtifacts={!!activeArtifact}
@@ -635,7 +634,6 @@ function LeogixApp() {
             usage={usage}
             onLogin={() => openAuthModal('login')}
             onUpgrade={upgradeHandler}
-            selectedModel={selectedModel}
             activeArtifact={activeArtifact}
             onSelectArtifact={(art) => setActiveArtifact(art)}
             isArtifactPanelOpen={isArtifactPanelOpen}
@@ -654,7 +652,6 @@ function LeogixApp() {
         onNewSession={handleNewSession}
         onToggleArtifactPanel={() => setIsArtifactPanelOpen(!isArtifactPanelOpen)}
         onOpenSettings={() => setIsSettingsOpen(true)}
-        onSelectModel={handleSelectModel}
         theme={theme}
         onToggleTheme={toggleTheme}
       />

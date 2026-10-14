@@ -11,7 +11,7 @@ import {
   Sun,
   Moon,
 } from 'lucide-react';
-import { AIModel, AppMode } from '@/types';
+import { AppMode } from '@/types';
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -20,7 +20,6 @@ interface CommandPaletteProps {
   onNewSession: () => void;
   onToggleArtifactPanel: () => void;
   onOpenSettings: () => void;
-  onSelectModel: (model: AIModel) => void;
   theme?: 'light' | 'dark';
   onToggleTheme?: () => void;
 }
@@ -190,7 +189,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             <span>↑↓ to navigate</span>
             <span>↵ to select</span>
           </div>
-          <span>Leogix Studio</span>
+          <span>Ask Leo Studio</span>
         </div>
       </div>
     </div>

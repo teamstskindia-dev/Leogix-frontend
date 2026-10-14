@@ -3,7 +3,7 @@ import { AIModel, ChatMessage, CodeArtifact, Session, Workspace } from '@/types'
 export const WORKSPACES: Workspace[] = [
   {
     id: 'ws-1',
-    name: 'Leogix Systems Core',
+    name: 'Ask Leo Systems Core',
     slug: 'leogix-systems',
     initials: 'LX',
     tier: 'Enterprise',
@@ -32,7 +32,7 @@ export const WORKSPACES: Workspace[] = [
 export const AI_MODELS: AIModel[] = [
   {
     id: 'auto',
-    name: 'Leogix Auto',
+    name: 'Ask Leo Auto',
     shortName: 'Auto',
     provider: 'Smart routing',
     contextWindow: 'Up to 1M',

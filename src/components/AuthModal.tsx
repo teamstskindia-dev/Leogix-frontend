@@ -207,7 +207,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialTa
 
   const subheading = {
     email: 'Save your chat history and pick up conversations on any device.',
-    password: 'Welcome back to Leogix.',
+    password: 'Welcome back to Ask Leo.',
     create: 'Set a name and password to finish signing up.',
     google: 'This account signs in with Google.',
     forgot: "We'll email you a link to choose a new password.",
@@ -273,7 +273,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialTa
 
         <div className="flex flex-col items-center text-center mb-6">
           <div className="w-11 h-11 rounded-xl bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 p-2 flex items-center justify-center shadow-xs mb-4">
-            <img src="/logo-chart-transparent.png" alt="Leogix" className="w-full h-full object-contain" />
+            <img src="/logo-chart-transparent.png" alt="Ask Leo" className="w-full h-full object-contain" />
           </div>
           <h2 id="auth-modal-title" className="text-2xl font-semibold tracking-tight">
             {heading}
@@ -418,7 +418,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialTa
 
         {step === 'create' && (
           <p className="mt-4 text-center text-[11px] text-zinc-500 dark:text-zinc-400">
-            By continuing, you agree to the Leogix{' '}
+            By continuing, you agree to the Ask Leo{' '}
             <a href="/terms" target="_blank" className="underline hover:text-zinc-800 dark:hover:text-zinc-200">
               Terms
             </a>{' '}

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { VerifyEmail } from './VerifyEmail';
 
-export const metadata: Metadata = { title: 'Verify email | Leogix AI' };
+export const metadata: Metadata = { title: 'Verify email | Ask Leo' };
 
 export default async function VerifyEmailPage({
   searchParams,

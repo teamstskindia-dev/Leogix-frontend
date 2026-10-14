@@ -20,7 +20,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Leogix AI | Intelligent Assistant & Code Studio",
+  title: "Ask Leo",
   description:
     "Fast, simple, and elegant AI chat, code artifacts, and multimodal creation studio.",
   icons: {

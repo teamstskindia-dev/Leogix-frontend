@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { ResetPasswordForm } from './ResetPasswordForm';
 
-export const metadata: Metadata = { title: 'Reset password | Leogix AI' };
+export const metadata: Metadata = { title: 'Reset password | Ask Leo' };
 
 export default async function ResetPasswordPage({
   searchParams,

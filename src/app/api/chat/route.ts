@@ -27,9 +27,7 @@ export async function POST(req: Request) {
     return NextResponse.json({
       role: 'assistant',
       content,
-      model: data.model,
       latencyMs: data.latencyMs ?? Date.now() - startTime,
-      tokenCount: data.usage?.total_tokens,
       artifacts: extractArtifacts(content),
       title: data.title,
       conversationId: data.conversationId,

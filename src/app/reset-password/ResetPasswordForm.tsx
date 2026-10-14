@@ -19,7 +19,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
     return (
       <AuthPageShell title="Link not valid" subtitle="This reset link is incomplete. Request a new one from the login screen.">
         <Link href="/" className="block text-center text-sm text-orange-600 dark:text-orange-400 hover:underline">
-          Back to Leogix
+          Back to Ask Leo
         </Link>
       </AuthPageShell>
     );

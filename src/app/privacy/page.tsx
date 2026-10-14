@@ -2,13 +2,13 @@ import type { Metadata } from 'next';
 import { LegalPage } from '../legal/LegalPage';
 import { LEGAL } from '../legal/legal-config';
 
-export const metadata: Metadata = { title: 'Privacy Policy | Leogix AI' };
+export const metadata: Metadata = { title: 'Privacy Policy | Ask Leo' };
 
 export default function PrivacyPage() {
   return (
     <LegalPage title="Privacy Policy">
       <p>
-        This policy explains what {LEGAL.companyName} (&quot;Leogix&quot;, &quot;we&quot;) collects when you use Leogix AI,
+        This policy explains what {LEGAL.companyName} (&quot;Ask Leo&quot;, &quot;we&quot;) collects when you use Ask Leo,
         why, and the choices you have.
       </p>
 
@@ -72,7 +72,7 @@ export default function PrivacyPage() {
       </p>
 
       <h2>Children</h2>
-      <p>Leogix AI is not intended for children under 13 (or the minimum age in your country).</p>
+      <p>Ask Leo is not intended for children under 13 (or the minimum age in your country).</p>
 
       <h2>Changes</h2>
       <p>We will update this page when our practices change, and revise the date above.</p>

@@ -1,11 +1,14 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Plus,
   Search,
   Settings,
   Trash2,
+  MoreHorizontal,
+  Pencil,
   Sun,
   Moon,
   PanelLeftClose,
@@ -33,6 +36,7 @@ interface SidebarProps {
   onSelectSession: (id: string) => void;
   onNewSession: () => void;
   onDeleteSession: (id: string) => void;
+  onRenameSession: (id: string, title: string) => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
   onOpenSettings: () => void;
@@ -52,6 +56,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectSession,
   onNewSession,
   onDeleteSession,
+  onRenameSession,
   isCollapsed,
   onToggleCollapse,
   onOpenSettings,
@@ -103,21 +108,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
             title="Expand sidebar"
             className="w-10 h-10 mx-auto rounded-xl bg-white dark:bg-zinc-800/80 p-1.5 flex items-center justify-center border border-gray-200 dark:border-zinc-700/60 hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors shadow-xs"
           >
-            <img src="/logo-chart-transparent.png" alt="Leogix" className="w-full h-full object-contain" />
+            <img src="/logo-chart-transparent.png" alt="Ask Leo" className="w-full h-full object-contain" />
           </button>
         ) : (
           <div className="w-full flex items-center justify-between">
             {/* Brand */}
             <div className="flex-1 mr-2 flex items-center gap-2.5 min-w-0 px-2 py-1.5">
               <div className="w-7 h-7 rounded-lg bg-white dark:bg-zinc-800 border border-gray-200/80 dark:border-zinc-700/80 p-1 flex items-center justify-center shrink-0 shadow-xs">
-                <img src="/logo-chart-transparent.png" alt="Leogix" className="w-full h-full object-contain" />
+                <img src="/logo-chart-transparent.png" alt="Ask Leo" className="w-full h-full object-contain" />
               </div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-sm font-bold text-gray-900 dark:text-zinc-100 tracking-tight">Leogix</span>
-                <span className="text-[9px] font-bold px-1 py-0.2 rounded bg-orange-100 dark:bg-orange-950/80 text-orange-600 dark:text-orange-400">
-                  AI
-                </span>
-              </div>
+              <span className="text-sm font-bold text-gray-900 dark:text-zinc-100 tracking-tight">Ask Leo</span>
             </div>
 
             {/* Collapse toggle (closes the drawer on phones) */}
@@ -245,6 +245,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       isActive={activeSessionId === session.id}
                       onSelect={() => onSelectSession(session.id)}
                       onDelete={() => onDeleteSession(session.id)}
+                      onRename={(title) => onRenameSession(session.id, title)}
                     />
                   ))}
                 </div>
@@ -446,39 +447,150 @@ interface SessionRowProps {
   isActive: boolean;
   onSelect: () => void;
   onDelete: () => void;
+  onRename: (title: string) => void;
 }
 
+const MAX_TITLE = 100;
+const MENU_WIDTH = 168;
+
+/** One chat in the list. Right-click (or the ⋯ button, for touch screens) opens Rename / Delete. */
 const SessionRow: React.FC<SessionRowProps> = ({
   session,
   isActive,
   onSelect,
   onDelete,
+  onRename,
 }) => {
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  const [isEditing, setIsEditing] = useState(false);
+  const [draft, setDraft] = useState(session.title);
+
+  const openMenu = (x: number, y: number) =>
+    setMenuAt({
+      x: Math.max(8, Math.min(x, window.innerWidth - MENU_WIDTH - 8)),
+      y: Math.max(8, Math.min(y, window.innerHeight - 100)),
+    });
+
+  const startRename = () => {
+    setMenuAt(null);
+    setDraft(session.title);
+    setIsEditing(true);
+  };
+
+  const finishRename = (save: boolean) => {
+    setIsEditing(false);
+    const title = draft.trim().slice(0, MAX_TITLE);
+    if (save && title && title !== session.title) onRename(title);
+  };
+
+  useEffect(() => {
+    if (!menuAt) return;
+    const close = (e: KeyboardEvent | Event) => {
+      if (e instanceof KeyboardEvent && e.key !== 'Escape') return;
+      setMenuAt(null);
+    };
+    window.addEventListener('keydown', close);
+    window.addEventListener('resize', close);
+    return () => {
+      window.removeEventListener('keydown', close);
+      window.removeEventListener('resize', close);
+    };
+  }, [menuAt]);
+
   return (
     <div
-      onClick={onSelect}
+      onClick={() => !isEditing && onSelect()}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openMenu(e.clientX, e.clientY);
+      }}
       className={`group flex items-center justify-between px-3 py-2 rounded-xl cursor-pointer transition-colors relative text-sm ${
-        isActive
+        isActive || menuAt
           ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-medium'
           : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/50 hover:text-zinc-900 dark:hover:text-zinc-200'
       }`}
     >
-      <div className="flex items-center gap-2 truncate pr-2">
-        <span className="truncate">{session.title}</span>
-      </div>
+      {isEditing ? (
+        <input
+          autoFocus
+          value={draft}
+          maxLength={MAX_TITLE}
+          aria-label="Chat name"
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => setDraft(e.target.value)}
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') finishRename(true);
+            if (e.key === 'Escape') finishRename(false);
+          }}
+          onBlur={() => finishRename(true)}
+          className="w-full min-w-0 -my-0.5 px-1.5 py-0.5 rounded-md bg-white dark:bg-zinc-900 border border-orange-500 text-sm font-normal text-zinc-900 dark:text-zinc-100 focus:outline-hidden"
+        />
+      ) : (
+        <div className="flex items-center gap-2 truncate pr-2">
+          <span className="truncate">{session.title}</span>
+        </div>
+      )}
 
-      <div className="opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+      {!isEditing && (
         <button
           onClick={(e) => {
             e.stopPropagation();
-            onDelete();
+            const r = e.currentTarget.getBoundingClientRect();
+            openMenu(r.right - MENU_WIDTH, r.bottom + 4);
           }}
-          title="Delete chat"
-          className="p-1 text-gray-400 hover:text-rose-500 dark:text-zinc-500 dark:hover:text-rose-400 transition-colors rounded-md"
+          title="Chat options"
+          aria-label="Chat options"
+          aria-haspopup="menu"
+          className={`shrink-0 p-1 rounded-md text-gray-400 hover:text-gray-800 dark:text-zinc-500 dark:hover:text-zinc-200 transition-opacity ${
+            menuAt ? 'opacity-100' : 'md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100'
+          }`}
         >
-          <Trash2 className="w-3.5 h-3.5" />
+          <MoreHorizontal className="w-4 h-4" />
         </button>
-      </div>
+      )}
+
+      {/* Rendered into <body>: the sidebar's slide transform would otherwise offset a fixed menu */}
+      {menuAt &&
+        createPortal(
+          <>
+            <div
+              className="fixed inset-0 z-50"
+              onClick={() => setMenuAt(null)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setMenuAt(null);
+              }}
+            />
+            <div
+              role="menu"
+              style={{ left: menuAt.x, top: menuAt.y, width: MENU_WIDTH }}
+              className="fixed z-50 p-1 rounded-xl bg-white dark:bg-[#1f1f23] border border-gray-200 dark:border-zinc-700/80 shadow-xl text-sm animate-in fade-in zoom-in-95 duration-100"
+            >
+              <button
+                role="menuitem"
+                autoFocus
+                onClick={startRename}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-gray-800 dark:text-zinc-200 hover:bg-gray-100 dark:hover:bg-zinc-800 focus-visible:bg-gray-100 dark:focus-visible:bg-zinc-800 outline-none"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                Rename
+              </button>
+              <button
+                role="menuitem"
+                onClick={() => {
+                  setMenuAt(null);
+                  onDelete();
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 focus-visible:bg-rose-50 dark:focus-visible:bg-rose-500/10 outline-none"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete
+              </button>
+            </div>
+          </>,
+          document.body
+        )}
     </div>
   );
 };

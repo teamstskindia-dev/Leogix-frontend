@@ -102,7 +102,7 @@ export async function relaySession(res: Response, fallbackError: string) {
 export function unreachable(error: unknown) {
   console.error('Backend request failed:', error);
   return NextResponse.json(
-    { error: 'Leogix servers are unreachable right now. Please try again.' },
+    { error: 'Ask Leo servers are unreachable right now. Please try again.' },
     { status: 502 },
   );
 }

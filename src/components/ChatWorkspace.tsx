@@ -12,7 +12,7 @@ import {
   Layers,
   Lightbulb,
 } from 'lucide-react';
-import { AIModel, ChatMessage, CodeArtifact } from '@/types';
+import { ChatMessage, CodeArtifact } from '@/types';
 import { ArtifactPanel } from './ArtifactPanel';
 import { MarkdownMessage } from './MarkdownMessage';
 import { ThinkingBlock } from './ThinkingBlock';
@@ -26,7 +26,6 @@ interface ChatWorkspaceProps {
   usage?: Usage | null;
   onLogin?: () => void;
   onUpgrade?: () => void;
-  selectedModel: AIModel;
   activeArtifact: CodeArtifact | null;
   onSelectArtifact: (art: CodeArtifact) => void;
   isArtifactPanelOpen: boolean;
@@ -142,10 +141,10 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
             /* Clean, Welcoming ChatGPT / Claude Hero Screen */
             <div className="min-h-full max-w-2xl mx-auto flex flex-col justify-center items-center text-center px-4 py-8 animate-in fade-in duration-300">
               <div className="w-14 h-14 rounded-2xl bg-white dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700/80 p-2.5 flex items-center justify-center mb-4 shadow-xs">
-                <img src="/logo-chart-transparent.png" alt="Leogix" className="w-full h-full object-contain" />
+                <img src="/logo-chart-transparent.png" alt="Ask Leo" className="w-full h-full object-contain" />
               </div>
               <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-gray-900 dark:text-zinc-50 mb-2">
-                What can Leogix help you with today?
+                What can Leo help you with today?
               </h1>
               <p className="text-sm text-gray-500 dark:text-zinc-400 max-w-md mb-8">
                 Ask code questions, draft architectures, or explore ideas.
@@ -196,7 +195,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                     {/* Assistant Icon */}
                     {!isUser && (
                       <div className="w-7 h-7 rounded-xl bg-white dark:bg-zinc-800 border border-gray-200/80 dark:border-zinc-700/80 p-1 flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
-                        <img src="/logo-chart-transparent.png" alt="Leogix AI" className="w-full h-full object-contain" />
+                        <img src="/logo-chart-transparent.png" alt="Ask Leo" className="w-full h-full object-contain" />
                       </div>
                     )}
 
@@ -273,15 +272,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
 
                           <span>·</span>
 
-                          {message.model && (
-                            <>
-                              <span className="text-[11px] text-gray-400 dark:text-zinc-500" title="Model that answered">
-                                {message.model}
-                              </span>
-                              <span>·</span>
-                            </>
-                          )}
-
                           <span className="text-[11px] text-gray-400 dark:text-zinc-500">
                             {message.timestamp}
                           </span>
@@ -314,9 +304,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                 !messages[messages.length - 1]?.reasoning && (
                   <div className="flex gap-3.5 justify-start animate-in fade-in duration-200">
                     <div className="w-7 h-7 rounded-xl bg-white dark:bg-zinc-800 border border-gray-200/80 dark:border-zinc-700/80 p-1 flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
-                      <img src="/logo-chart-transparent.png" alt="Leogix AI" className="w-full h-full object-contain" />
+                      <img src="/logo-chart-transparent.png" alt="Ask Leo" className="w-full h-full object-contain" />
                     </div>
-                    <div className="flex items-center gap-1 h-7" role="status" aria-label="Leogix is responding">
+                    <div className="flex items-center gap-1 h-7" role="status" aria-label="Leo is responding">
                       <span className="typing-dot" />
                       <span className="typing-dot" style={{ animationDelay: '150ms' }} />
                       <span className="typing-dot" style={{ animationDelay: '300ms' }} />
@@ -343,7 +333,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                   e.target.style.height = `${Math.min(e.target.scrollHeight, 180)}px`;
                 }}
                 onKeyDown={handleKeyDown}
-                placeholder="Ask Leogix anything…"
+                placeholder="Ask Leo anything…"
                 rows={1}
                 className="w-full bg-transparent px-4 pt-3.5 pb-2 text-base text-gray-900 dark:text-zinc-100 placeholder-gray-500 dark:placeholder-zinc-400 focus:outline-hidden resize-none min-h-12"
               />
@@ -401,7 +391,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
               </div>
             ) : (
               <div className="text-center mt-2 text-[11px] text-gray-400 dark:text-zinc-500">
-                Leogix AI can make mistakes. Verify important information.
+                Ask Leo can make mistakes. Verify important information.
               </div>
             )}
           </div>

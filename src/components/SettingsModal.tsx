@@ -192,7 +192,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, t
                   </>
                 ) : (
                   <div className={row}>
-                    <span className="text-gray-500 dark:text-zinc-400">You&apos;re using Leogix as a guest. Chats aren&apos;t saved.</span>
+                    <span className="text-gray-500 dark:text-zinc-400">You&apos;re using Ask Leo as a guest. Chats aren&apos;t saved.</span>
                     <button
                       onClick={() => {
                         onClose();
