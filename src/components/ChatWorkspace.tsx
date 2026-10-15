@@ -5,13 +5,17 @@ import {
   Copy,
   Check,
   RotateCcw,
-  Code2,
   Square,
   ArrowUp,
-  Terminal,
-  Layers,
   Lightbulb,
   Mic,
+  Mail,
+  Plane,
+  Newspaper,
+  Globe,
+  Sparkles,
+  Loader2,
+  X,
 } from 'lucide-react';
 import { ChatMessage, CodeArtifact } from '@/types';
 import { ArtifactPanel } from './ArtifactPanel';
@@ -26,9 +30,38 @@ const AssistantText: React.FC<{
   message: ChatMessage;
   onOpenArtifact: (art: CodeArtifact) => void;
 }> = ({ message, onOpenArtifact }) => {
-  const { text } = useTypewriter(message.id, message.content, !!message.animate);
+  // Web answers can carry 【source】 markers; the sources are listed under the reply instead
+  const content = message.sources?.length ? message.content.replace(/【[^】]*】/g, '') : message.content;
+  const { text } = useTypewriter(message.id, content, !!message.animate);
   return <MarkdownMessage content={text} artifacts={message.artifacts} onOpenArtifact={onOpenArtifact} />;
 };
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+};
+
+/** The web pages a searched answer is based on. */
+const SourceList: React.FC<{ sources: { title: string; url: string }[] }> = ({ sources }) => (
+  <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Sources">
+    {sources.map((s, i) => (
+      <a
+        key={s.url}
+        href={s.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={s.title}
+        className="inline-flex max-w-56 items-center gap-1.5 rounded-full border border-gray-200 dark:border-zinc-700/80 bg-gray-50 dark:bg-zinc-800/60 px-2.5 py-1 text-[11px] text-gray-600 dark:text-zinc-300 hover:border-orange-400 hover:text-gray-900 dark:hover:text-zinc-100 transition-colors"
+      >
+        <span className="font-semibold text-gray-400 dark:text-zinc-500">{i + 1}</span>
+        <span className="truncate">{hostOf(s.url)}</span>
+      </a>
+    ))}
+  </div>
+);
 
 interface ChatWorkspaceProps {
   messages: ChatMessage[];
@@ -90,6 +123,41 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   };
   const hasMessages = messages.length > 0;
 
+  // "Enhance prompt": shows the user's prompt next to an improved version; they pick one
+  const [enhance, setEnhance] = useState<{
+    status: 'loading' | 'ready' | 'error';
+    original: string;
+    enhanced?: string;
+    tab: 'original' | 'enhanced';
+    error?: string;
+  } | null>(null);
+  const canEnhance = inputText.trim().length >= 3 && enhance?.status !== 'loading';
+
+  const enhancePrompt = async () => {
+    const original = inputText.trim();
+    if (original.length < 3) return;
+    if (voice.isListening) voice.stop();
+    setEnhance({ status: 'loading', original, tab: 'enhanced' });
+    try {
+      const res = await fetch('/api/enhance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: original }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || typeof data.prompt !== 'string') throw new Error(data.error || "Couldn't enhance the prompt right now.");
+      setEnhance({ status: 'ready', original, enhanced: data.prompt, tab: 'enhanced' });
+    } catch (err) {
+      setEnhance({ status: 'error', original, tab: 'original', error: (err as Error).message });
+    }
+  };
+
+  const applyEnhanced = () => {
+    if (enhance?.enhanced) setInputText(enhance.enhanced);
+    setEnhance(null);
+    textareaRef.current?.focus();
+  };
+
   // Auto-scroll when a new message is added
   useEffect(() => {
     pinnedToBottomRef.current = true;
@@ -125,6 +193,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
     e?.preventDefault();
     if (!inputText.trim() || isLoading) return;
     acceptVoiceRef.current = false;
+    setEnhance(null);
     if (voice.isListening) voice.stop();
     onSendMessage(inputText);
     setInputText('');
@@ -150,28 +219,28 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
 
   const promptSuggestions = [
     {
-      title: 'Architect a Rate Limiter',
-      description: 'Distributed token bucket algorithm in TypeScript with Redis',
-      prompt: 'Write an enterprise distributed rate limiter in TypeScript using a token bucket algorithm.',
-      icon: Code2,
+      title: 'Write an email',
+      description: 'A polite leave request to my manager',
+      prompt: 'Write a short, polite email to my manager asking for 2 days of leave next week for a family function.',
+      icon: Mail,
     },
     {
-      title: 'Explain Deep Reasoning',
-      description: 'Compare chain-of-thought vs tree-of-thought methods',
-      prompt: 'Explain the difference between chain-of-thought and tree-of-thought reasoning in modern LLMs.',
+      title: 'Plan a trip',
+      description: '3-day budget trip plan for Goa',
+      prompt: 'Plan a 3-day budget trip to Goa for 2 friends: places to visit, where to stay, food to try and a rough cost.',
+      icon: Plane,
+    },
+    {
+      title: "What's happening today",
+      description: 'Top news headlines in India',
+      prompt: "What are today's top news headlines in India? Give me 5 short points.",
+      icon: Newspaper,
+    },
+    {
+      title: 'Explain simply',
+      description: 'How does UPI work, in easy words',
+      prompt: 'Explain how UPI payments work in simple words, like you are talking to a beginner.',
       icon: Lightbulb,
-    },
-    {
-      title: 'Debug React 19 Hydration',
-      description: 'Resolve client-side mismatch in Next.js Server Components',
-      prompt: 'How do you fix hydration mismatch errors in Next.js when using client-side theme toggling?',
-      icon: Terminal,
-    },
-    {
-      title: 'Design API Schema',
-      description: 'PostgreSQL schema for real-time collaborative workspace',
-      prompt: 'Design a clean SQL schema for real-time collaboration with sessions, users, and artifacts.',
-      icon: Layers,
     },
   ];
 
@@ -216,7 +285,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                 What can Leo help you with today?
               </h1>
               <p className="text-sm text-gray-500 dark:text-zinc-400 max-w-md mb-8">
-                Ask code questions, draft architectures, or explore ideas.
+                Write, plan, learn or get today&apos;s news. Just ask.
               </p>
 
               {/* Suggestion Starter Cards */}
@@ -299,6 +368,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                               if (!isArtifactPanelOpen) onToggleArtifactPanel();
                             }}
                           />
+                          {message.sources?.length ? <SourceList sources={message.sources} /> : null}
                           </>
                         )}
 
@@ -374,11 +444,27 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                     <div className="w-7 h-7 rounded-xl bg-white dark:bg-zinc-800 border border-gray-200/80 dark:border-zinc-700/80 p-1 flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
                       <img src="/logo-chart-transparent.png" alt="Ask Leo" className="w-full h-full object-contain" />
                     </div>
-                    <div className="flex items-center gap-1 h-7" role="status" aria-label="Leo is responding">
-                      <span className="typing-dot" />
-                      <span className="typing-dot" style={{ animationDelay: '150ms' }} />
-                      <span className="typing-dot" style={{ animationDelay: '300ms' }} />
-                    </div>
+                    {messages[messages.length - 1]?.searching ? (
+                      // Live web search in progress (news, prices, scores...)
+                      <div className="flex flex-col gap-2 pt-1" role="status" aria-label="Searching the web">
+                        <div className="flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-zinc-300">
+                          <Globe className="w-4 h-4 text-orange-500 animate-spin [animation-duration:2.5s]" />
+                          <span className="search-shimmer">Searching the web…</span>
+                        </div>
+                        {(messages[messages.length - 1]?.sources?.length ?? 0) > 0 && (
+                          <div className="text-xs text-gray-500 dark:text-zinc-400">
+                            Reading {messages[messages.length - 1]!.sources!.slice(0, 3).map((s) => hostOf(s.url)).join(', ')}
+                            {messages[messages.length - 1]!.sources!.length > 3 ? '…' : ''}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1 h-7" role="status" aria-label="Leo is responding">
+                        <span className="typing-dot" />
+                        <span className="typing-dot" style={{ animationDelay: '150ms' }} />
+                        <span className="typing-dot" style={{ animationDelay: '300ms' }} />
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -391,6 +477,74 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
         <div className="px-3 sm:px-4 md:px-8 pb-[max(1rem,env(safe-area-inset-bottom))] pt-1 bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-md shrink-0">
           <div className="max-w-3xl mx-auto">
             {/* Input Container (Claude / ChatGPT style rounded pill container) */}
+            {/* Enhance prompt: compare "Your prompt" with the improved one, then choose */}
+            {enhance && (
+              <div className="mb-2 rounded-2xl border border-gray-200 dark:border-zinc-700/80 bg-white dark:bg-[#202024] shadow-md shadow-gray-200/50 dark:shadow-black/20 animate-in fade-in slide-in-from-bottom-1 duration-150">
+                <div className="flex items-center justify-between gap-2 px-2 pt-2">
+                  <div className="flex gap-1" role="tablist" aria-label="Prompt versions">
+                    {(['original', 'enhanced'] as const).map((tab) => (
+                      <button
+                        key={tab}
+                        role="tab"
+                        aria-selected={enhance.tab === tab}
+                        disabled={tab === 'enhanced' && enhance.status !== 'ready'}
+                        onClick={() => setEnhance({ ...enhance, tab })}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors disabled:opacity-60 ${
+                          enhance.tab === tab
+                            ? 'bg-orange-500/10 text-orange-700 dark:text-orange-300'
+                            : 'text-gray-600 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-800'
+                        }`}
+                      >
+                        {tab === 'enhanced' && <Sparkles className="w-3.5 h-3.5" />}
+                        {tab === 'original' ? 'Your prompt' : 'Enhanced'}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    onClick={() => setEnhance(null)}
+                    title="Close"
+                    aria-label="Close"
+                    className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:text-zinc-500 dark:hover:text-zinc-200 hover:bg-gray-100 dark:hover:bg-zinc-800"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="px-4 py-3 max-h-48 overflow-y-auto text-sm leading-6 text-gray-800 dark:text-zinc-200 whitespace-pre-wrap" role="tabpanel">
+                  {enhance.tab === 'enhanced' && enhance.status === 'loading' ? (
+                    <span className="flex items-center gap-2 text-gray-500 dark:text-zinc-400">
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Improving your prompt…
+                    </span>
+                  ) : enhance.tab === 'enhanced' ? (
+                    enhance.enhanced
+                  ) : (
+                    enhance.original
+                  )}
+                </div>
+
+                {enhance.status === 'error' && (
+                  <p className="px-4 pb-2 text-xs text-rose-600 dark:text-rose-400">{enhance.error}</p>
+                )}
+
+                <div className="flex justify-end gap-2 px-3 pb-3">
+                  <button
+                    onClick={() => setEnhance(null)}
+                    className="px-3 py-1.5 rounded-full text-xs font-medium text-gray-700 dark:text-zinc-300 border border-gray-200 dark:border-zinc-700 hover:bg-gray-100 dark:hover:bg-zinc-800"
+                  >
+                    Keep mine
+                  </button>
+                  <button
+                    onClick={applyEnhanced}
+                    disabled={enhance.status !== 'ready'}
+                    className="px-3 py-1.5 rounded-full text-xs font-semibold bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 hover:opacity-90 disabled:opacity-40"
+                  >
+                    Use enhanced
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* One row: the text grows upward, mic and send stay together at the bottom right */}
             <div className="flex items-end gap-1.5 pl-4 pr-2 py-2 rounded-3xl bg-white dark:bg-[#202024] border border-gray-200 dark:border-zinc-700/80 shadow-md shadow-gray-200/50 dark:shadow-black/20 focus-within:border-orange-500 dark:focus-within:border-orange-500 focus-within:ring-2 focus-within:ring-orange-500/20 transition-all">
               <textarea
@@ -404,6 +558,20 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
               />
 
               <div className="flex items-center gap-1 shrink-0">
+                {/* Enhance prompt (once something is typed) */}
+                {inputText.trim().length >= 3 && (
+                  <button
+                    type="button"
+                    onClick={enhancePrompt}
+                    disabled={!canEnhance}
+                    title="Enhance prompt"
+                    aria-label="Enhance prompt"
+                    className="w-9 h-9 rounded-full flex items-center justify-center text-orange-600 dark:text-orange-400 hover:bg-orange-500/10 transition-all active:scale-95 disabled:opacity-50 animate-in fade-in duration-150"
+                  >
+                    {enhance?.status === 'loading' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                  </button>
+                )}
+
                 {/* Voice typing (only where the browser supports it: Chrome, Edge, Safari) */}
                 {voice.isSupported && (
                   <button

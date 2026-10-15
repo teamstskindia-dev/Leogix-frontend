@@ -9,6 +9,7 @@ export interface ChatRequestBody {
   history?: unknown;
   conversationId?: unknown;
   regenerate?: unknown;
+  timeZone?: unknown;
 }
 
 export function buildChatPayload(body: ChatRequestBody) {
@@ -35,5 +36,7 @@ export function buildChatPayload(body: ChatRequestBody) {
     payload.conversationId = body.conversationId;
   }
   if (body.regenerate === true) payload.regenerate = true;
+  // e.g. "Asia/Kolkata", so date/time answers use the user's clock
+  if (typeof body.timeZone === 'string' && body.timeZone.length <= 64) payload.timeZone = body.timeZone;
   return payload;
 }

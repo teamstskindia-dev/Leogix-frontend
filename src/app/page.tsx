@@ -84,6 +84,7 @@ interface ApiMessage {
   role: string;
   content: string;
   tokens?: number | null;
+  sources?: { title: string; url: string }[] | null;
   createdAt: string;
 }
 
@@ -231,6 +232,7 @@ function LeogixApp() {
             role: m.role as ChatMessage['role'],
             content: m.content,
             tokenCount: m.tokens ?? undefined,
+            sources: Array.isArray(m.sources) && m.sources.length ? m.sources : undefined,
             timestamp: formatTime(m.createdAt),
             artifacts: m.role === 'assistant' ? extractArtifacts(m.content, m.id) : undefined,
           }));
@@ -367,6 +369,7 @@ function LeogixApp() {
           conversationId,
           history,
           regenerate,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         }),
         signal: abortController.signal,
       });
@@ -390,6 +393,8 @@ function LeogixApp() {
         chunk?: string;
         title?: string;
         meta?: { attempt: number; notice?: string };
+        status?: 'searching';
+        sources?: { title: string; url: string }[];
         reasoning?: string;
         error?: string;
         done?: boolean;
@@ -406,6 +411,8 @@ function LeogixApp() {
           answeringAttempt = event.meta.attempt;
           updateMessage(assistantMsgId, { notice: event.meta.notice, reasoning });
         }
+        if (event.status === 'searching') updateMessage(assistantMsgId, { searching: true });
+        if (event.sources) updateMessage(assistantMsgId, { sources: event.sources });
         if (event.reasoning) {
           thinkingStartedAt ??= Date.now();
           reasoning += event.reasoning;
@@ -416,7 +423,7 @@ function LeogixApp() {
           const thinkingMs =
             !accumulated && thinkingStartedAt ? Date.now() - thinkingStartedAt : undefined;
           accumulated += event.chunk;
-          updateMessage(assistantMsgId, { content: accumulated, ...(thinkingMs ? { thinkingMs } : {}) });
+          updateMessage(assistantMsgId, { content: accumulated, searching: false, ...(thinkingMs ? { thinkingMs } : {}) });
         }
         if (event.error) streamError = event.error;
         if (event.done) break;

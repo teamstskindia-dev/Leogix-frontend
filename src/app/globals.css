@@ -123,6 +123,21 @@ pre, code {
   0%, 80%, 100% { opacity: 0.25; transform: translateY(0); }
   40% { opacity: 1; transform: translateY(-2px); }
 }
+/* "Searching the web…": a light sweeping across the text, like ChatGPT */
+.search-shimmer {
+  background: linear-gradient(90deg, #71717a 0%, #71717a 40%, #f97316 50%, #71717a 60%, #71717a 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: search-shimmer 1.8s linear infinite;
+}
+@keyframes search-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -150% 0; }
+}
 @media (prefers-reduced-motion: reduce) {
   .typing-dot { animation: none; opacity: 0.6; }
+  .search-shimmer { animation: none; background: none; -webkit-text-fill-color: #71717a; color: #71717a; }
 }

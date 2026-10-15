@@ -54,6 +54,9 @@ export interface ChatMessage {
   notice?: string;
   // Error notices are shown in the chat but never sent back to the model as history
   isError?: boolean;
+  // Live web search: true while results are being fetched; then the pages the answer used
+  searching?: boolean;
+  sources?: { title: string; url: string }[];
   // A reply received in this session: shown with a typing effect (saved history appears at once)
   animate?: boolean;
 }
