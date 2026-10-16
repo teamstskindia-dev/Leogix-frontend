@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { X, Sun, Moon, CheckCircle2, AlertCircle, LogOut, Trash2 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useUsage } from '@/hooks/useUsage';
+import { MemoryPanel } from './MemoryPanel';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -13,7 +14,7 @@ interface SettingsModalProps {
   onUpgrade?: () => void;
 }
 
-type Tab = 'general' | 'account';
+type Tab = 'general' | 'account' | 'memory';
 
 const sectionTitle = 'text-xs font-semibold text-gray-900 dark:text-zinc-100 block mb-2';
 const row = 'flex items-center justify-between gap-3 py-2';
@@ -93,6 +94,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, t
         <div className="flex items-center px-6 border-b border-gray-200/80 dark:border-zinc-800 bg-gray-50/50 dark:bg-zinc-900/40 text-xs">
           {tabBtn('general', 'General')}
           {tabBtn('account', 'Account & usage')}
+          {user && tabBtn('memory', 'Memory')}
         </div>
 
         <div className="p-6 overflow-y-auto space-y-6 text-xs select-text">
@@ -132,6 +134,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, t
               </div>
             </div>
           )}
+
+          {activeTab === 'memory' && user && <MemoryPanel />}
 
           {activeTab === 'account' && (
             <div className="space-y-6">

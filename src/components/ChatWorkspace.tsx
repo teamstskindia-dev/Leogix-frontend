@@ -142,7 +142,14 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
       const res = await fetch('/api/enhance', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: original }),
+        // Recent turns, so a follow-up like "iska plan do" is enhanced in context
+        body: JSON.stringify({
+          prompt: original,
+          history: messages
+            .filter((m) => !m.isError && m.content.trim())
+            .slice(-6)
+            .map((m) => ({ role: m.role, content: m.content.slice(0, 2000) })),
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || typeof data.prompt !== 'string') throw new Error(data.error || "Couldn't enhance the prompt right now.");

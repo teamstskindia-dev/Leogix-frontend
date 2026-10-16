@@ -1,7 +1,12 @@
 // Builds the backend /ai/chat payload. The system prompt is added by the backend, so only
 // user/assistant turns are forwarded here.
-const MAX_HISTORY = 10;
+// Must match CLIENT_HISTORY_WINDOW in the backend (conversation-memory.service.ts): older turns
+// reach the model through the chat's running summary instead
+const MAX_HISTORY = 20;
 const MAX_MESSAGE_CHARS = 30000;
+// Older turns are trimmed harder so a long chat doesn't make every message expensive
+const RECENT_FULL = 6;
+const OLDER_MESSAGE_CHARS = 4000;
 
 export interface ChatRequestBody {
   message?: unknown;
@@ -24,9 +29,9 @@ export function buildChatPayload(body: ChatRequestBody) {
     )
     .slice(-MAX_HISTORY)
     // Backend rejects any single message over 32k chars; trim long old replies instead of failing
-    .map((m) => ({
+    .map((m, i, all) => ({
       role: m.role === 'user' ? 'user' : 'assistant',
-      content: m.content.slice(0, MAX_MESSAGE_CHARS),
+      content: m.content.slice(0, i >= all.length - RECENT_FULL ? MAX_MESSAGE_CHARS : OLDER_MESSAGE_CHARS),
     }));
   messages.push({ role: 'user', content: message });
 
