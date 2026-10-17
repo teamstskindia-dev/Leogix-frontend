@@ -205,9 +205,24 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      handleSubmit();
+      // While recording, Enter stops and writes the text into the box; the next Enter sends it
+      if (voice.isListening) voice.stop();
+      else if (!voice.isTranscribing) handleSubmit();
     }
   };
+
+  // Same while the focus is elsewhere (e.g. on the mic button after tapping it)
+  const { isListening: recording, isTranscribing: transcribing, stop: stopRecording } = voice;
+  useEffect(() => {
+    if (!recording && !transcribing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.shiftKey || e.target === textareaRef.current) return;
+      e.preventDefault();
+      if (recording) stopRecording();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [recording, transcribing, stopRecording]);
 
   const handleCopyMessage = (id: string, text: string) => {
     if (typeof window !== 'undefined' && navigator.clipboard) {
