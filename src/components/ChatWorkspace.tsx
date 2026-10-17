@@ -23,7 +23,7 @@ import { MarkdownMessage } from './MarkdownMessage';
 import { ThinkingBlock } from './ThinkingBlock';
 import type { Usage } from '@/hooks/useUsage';
 import { useTypewriter } from '@/hooks/useTypewriter';
-import { useSpeechToText } from '@/hooks/useSpeechToText';
+import { useVoiceTyping } from '@/hooks/useVoiceTyping';
 
 /** Assistant reply; one received in this session types itself out as it streams in. */
 const AssistantText: React.FC<{
@@ -105,21 +105,14 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   // Whether the user is reading the latest message (then new text keeps it in view)
   const pinnedToBottomRef = useRef(true);
 
-  // Voice typing: what was already in the box stays, spoken words are appended live
-  const voiceBaseRef = useRef('');
-  // Off once the message is sent, so words the browser settles late don't refill the box
-  const acceptVoiceRef = useRef(false);
-  const voice = useSpeechToText((finalText, interimText) => {
-    if (acceptVoiceRef.current) setInputText(voiceBaseRef.current + finalText + interimText);
+  // Voice typing: record, then the transcript is added after whatever is already in the box
+  const voice = useVoiceTyping((text) => {
+    setInputText((current) => (current.trim() ? `${current.trimEnd()} ${text}` : text));
+    textareaRef.current?.focus();
   });
   const toggleVoice = () => {
-    if (voice.isListening) {
-      voice.stop();
-      return;
-    }
-    voiceBaseRef.current = inputText.trim() ? `${inputText.trimEnd()} ` : '';
-    acceptVoiceRef.current = true;
-    voice.start();
+    if (voice.isListening) voice.stop();
+    else if (!voice.isTranscribing) void voice.start();
   };
   const hasMessages = messages.length > 0;
 
@@ -136,7 +129,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   const enhancePrompt = async () => {
     const original = inputText.trim();
     if (original.length < 3) return;
-    if (voice.isListening) voice.stop();
+    if (voice.isListening) voice.cancel();
     setEnhance({ status: 'loading', original, tab: 'enhanced' });
     try {
       const res = await fetch('/api/enhance', {
@@ -199,9 +192,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!inputText.trim() || isLoading) return;
-    acceptVoiceRef.current = false;
     setEnhance(null);
-    if (voice.isListening) voice.stop();
+    // Sent while still recording: drop the recording instead of adding it to the next message
+    if (voice.isListening) voice.cancel();
     onSendMessage(inputText);
     setInputText('');
     if (textareaRef.current) {
@@ -579,23 +572,31 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                   </button>
                 )}
 
-                {/* Voice typing (only where the browser supports it: Chrome, Edge, Safari) */}
+                {/* Voice typing: tap to record, tap again to stop; the clip is transcribed on the server */}
                 {voice.isSupported && (
                   <button
                     type="button"
                     onClick={toggleVoice}
-                    title={voice.isListening ? 'Stop voice typing' : 'Voice typing'}
-                    aria-label={voice.isListening ? 'Stop voice typing' : 'Voice typing'}
+                    disabled={voice.isTranscribing}
+                    title={voice.isListening ? 'Stop and transcribe' : voice.isTranscribing ? 'Transcribing…' : 'Voice typing'}
+                    aria-label={voice.isListening ? 'Stop and transcribe' : voice.isTranscribing ? 'Transcribing' : 'Voice typing'}
                     aria-pressed={voice.isListening}
                     className={`h-9 rounded-full flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
                       voice.isListening
                         ? 'px-3 bg-rose-500 text-white shadow-xs'
-                        : 'w-9 text-gray-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800'
+                        : voice.isTranscribing
+                          ? 'px-3 bg-gray-100 dark:bg-zinc-800 text-gray-600 dark:text-zinc-300'
+                          : 'w-9 text-gray-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800'
                     }`}
                   >
                     {voice.isListening && <span className="w-2 h-2 rounded-full bg-white animate-pulse" />}
-                    <Mic className="w-4 h-4" />
-                    {voice.isListening && <span className="hidden sm:inline text-xs font-medium">Listening…</span>}
+                    {voice.isTranscribing ? <Loader2 className="w-4 h-4 animate-spin" /> : voice.isListening ? <Square className="w-3 h-3 fill-current" /> : <Mic className="w-4 h-4" />}
+                    {voice.isListening && (
+                      <span className="text-xs font-medium tabular-nums">
+                        <span className="hidden sm:inline">Listening </span>0:{String(voice.seconds).padStart(2, '0')}
+                      </span>
+                    )}
+                    {voice.isTranscribing && <span className="hidden sm:inline text-xs font-medium">Writing…</span>}
                   </button>
                 )}
 
