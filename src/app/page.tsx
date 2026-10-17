@@ -389,6 +389,7 @@ function LeogixApp() {
       }
 
       let streamError: string | undefined;
+      let truncated = false;
       for await (const event of readSSE<{
         chunk?: string;
         title?: string;
@@ -397,6 +398,7 @@ function LeogixApp() {
         sources?: { title: string; url: string }[];
         reasoning?: string;
         error?: string;
+        truncated?: boolean;
         done?: boolean;
       }>(res.body)) {
         if (event.title && conversationId) {
@@ -426,6 +428,7 @@ function LeogixApp() {
           updateMessage(assistantMsgId, { content: accumulated, searching: false, ...(thinkingMs ? { thinkingMs } : {}) });
         }
         if (event.error) streamError = event.error;
+        if (event.truncated) truncated = true;
         if (event.done) break;
       }
 
@@ -439,6 +442,9 @@ function LeogixApp() {
         content: accumulated,
         artifacts,
         latencyMs: Date.now() - startedAt,
+        ...(truncated && !streamError
+          ? { content: `${accumulated}\n\n⚠️ This answer was too long and got cut off. Type "continue" to get the rest.` }
+          : {}),
         ...(streamError ? { content: `${accumulated}\n\n⚠️ ${streamError}` } : {}),
       });
 
