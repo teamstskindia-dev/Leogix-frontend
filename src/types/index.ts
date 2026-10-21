@@ -38,10 +38,21 @@ export interface CodeArtifact {
   terminalLogs?: string[];
 }
 
+/** A file the user attached to a message (stored by the backend). */
+export interface Attachment {
+  id: string;
+  name: string;
+  kind: 'image' | 'pdf' | 'document' | string;
+  mimeType: string;
+  size: number;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  // Files sent with a user message
+  attachments?: Attachment[];
   timestamp: string;
   model?: string;
   tokenCount?: number;
