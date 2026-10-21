@@ -16,8 +16,20 @@ import {
   Sparkles,
   Loader2,
   X,
+  FileText,
+  AlertCircle,
 } from 'lucide-react';
-import { ChatMessage, CodeArtifact } from '@/types';
+import { AttachMenu } from './AttachMenu';
+import { Attachment, ChatMessage, CodeArtifact } from '@/types';
+import {
+  MAX_ATTACHMENTS,
+  MAX_FILE_BYTES,
+  attachmentUrl,
+  formatBytes,
+  isImageType,
+  prepareForUpload,
+  uploadFile,
+} from '@/utils/attachments';
 import { ArtifactPanel } from './ArtifactPanel';
 import { MarkdownMessage } from './MarkdownMessage';
 import { ThinkingBlock } from './ThinkingBlock';
@@ -63,9 +75,61 @@ const SourceList: React.FC<{ sources: { title: string; url: string }[] }> = ({ s
   </div>
 );
 
+/** Files sent with a user message: photos as thumbnails, other files as chips. */
+const MessageAttachments: React.FC<{ attachments: Attachment[] }> = ({ attachments }) => (
+  <div className="flex flex-wrap justify-end gap-2 mb-1.5">
+    {attachments.map((a) =>
+      a.kind === 'image' ? (
+        <a key={a.id} href={attachmentUrl(a.id)} target="_blank" rel="noopener noreferrer" title={a.name}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={attachmentUrl(a.id)}
+            alt={a.name}
+            loading="lazy"
+            className="h-32 max-w-56 rounded-2xl object-cover border border-gray-200 dark:border-zinc-700 bg-gray-50 dark:bg-zinc-800"
+          />
+        </a>
+      ) : (
+        <a
+          key={a.id}
+          href={attachmentUrl(a.id)}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={a.name}
+          className="flex items-center gap-2.5 max-w-64 rounded-2xl border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/60 px-3 py-2 hover:border-orange-400 transition-colors"
+        >
+          <span className="w-8 h-8 rounded-lg bg-orange-500/10 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
+            <FileText className="w-4 h-4" />
+          </span>
+          <span className="min-w-0 text-left">
+            <span className="block truncate text-xs font-medium text-gray-900 dark:text-zinc-100">{a.name}</span>
+            <span className="block text-[11px] text-gray-500 dark:text-zinc-400">
+              {a.kind === 'pdf' ? 'PDF' : (a.name.split('.').pop() ?? 'File').toUpperCase()} · {formatBytes(a.size)}
+            </span>
+          </span>
+        </a>
+      )
+    )}
+  </div>
+);
+
+/** A file in the input box: uploading, ready to send, or failed. */
+interface PendingFile {
+  localId: string;
+  name: string;
+  size: number;
+  isImage: boolean;
+  previewUrl?: string;
+  status: 'uploading' | 'ready' | 'error';
+  attachment?: Attachment;
+  error?: string;
+}
+
 interface ChatWorkspaceProps {
   messages: ChatMessage[];
-  onSendMessage: (content: string) => void;
+  onSendMessage: (content: string, opts?: { attachments?: Attachment[] }) => void;
+  // Logged-in users can attach files; guests are asked to log in
+  canAttach?: boolean;
   onRegenerate?: () => void;
   onStop?: () => void;
   usage?: Usage | null;
@@ -83,6 +147,7 @@ interface ChatWorkspaceProps {
 export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   messages,
   onSendMessage,
+  canAttach = false,
   onRegenerate,
   onStop,
   usage,
@@ -115,6 +180,75 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
     else if (!voice.isTranscribing) void voice.start();
   };
   const hasMessages = messages.length > 0;
+
+  // Attached files: uploaded as soon as they are picked, sent with the next message
+  const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const readyFiles = pendingFiles.filter((f) => f.status === 'ready' && f.attachment);
+  const isUploading = pendingFiles.some((f) => f.status === 'uploading');
+  // A failed file blocks sending, so the message never goes out silently without it
+  const hasFailedFile = pendingFiles.some((f) => f.status === 'error');
+  const canSend = (!!inputText.trim() || readyFiles.length > 0) && !isUploading && !hasFailedFile && !isLoading;
+
+  const updatePending = (localId: string, patch: Partial<PendingFile>) =>
+    setPendingFiles((prev) => prev.map((f) => (f.localId === localId ? { ...f, ...patch } : f)));
+
+  const addFiles = (list: FileList | File[]) => {
+    const picked = Array.from(list);
+    if (!picked.length) return;
+    if (!canAttach) {
+      onLogin?.();
+      return;
+    }
+    setAttachError(null);
+    const room = MAX_ATTACHMENTS - pendingFiles.length;
+    if (picked.length > room) setAttachError(`You can attach up to ${MAX_ATTACHMENTS} files per message.`);
+    for (const original of picked.slice(0, Math.max(0, room))) {
+      const localId = `f-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const isImage = isImageType(original.type);
+      setPendingFiles((prev) => [
+        ...prev,
+        {
+          localId,
+          name: original.name,
+          size: original.size,
+          isImage,
+          previewUrl: isImage ? URL.createObjectURL(original) : undefined,
+          status: 'uploading',
+        },
+      ]);
+      void (async () => {
+        try {
+          const file = await prepareForUpload(original);
+          if (file.size > MAX_FILE_BYTES) throw new Error(`Too big (max ${formatBytes(MAX_FILE_BYTES)})`);
+          const attachment = await uploadFile(file);
+          updatePending(localId, { status: 'ready', attachment, size: attachment.size });
+        } catch (err) {
+          const message = (err as Error).message;
+          updatePending(localId, { status: 'error', error: message });
+          setAttachError(`"${original.name}" couldn't be uploaded: ${message} Remove it to send your message.`);
+        }
+      })();
+    }
+  };
+
+  const removePending = (localId: string) => {
+    const file = pendingFiles.find((f) => f.localId === localId);
+    if (file?.previewUrl) URL.revokeObjectURL(file.previewUrl);
+    // Uploaded but not sent: remove it from storage too
+    if (file?.attachment) void fetch(attachmentUrl(file.attachment.id), { method: 'DELETE' }).catch(() => {});
+    setPendingFiles((prev) => prev.filter((f) => f.localId !== localId));
+    if (file?.status === 'error') setAttachError(null);
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    // Pasting a screenshot attaches it, like ChatGPT
+    if (e.clipboardData.files.length) {
+      e.preventDefault();
+      addFiles(e.clipboardData.files);
+    }
+  };
 
   // "Enhance prompt": shows the user's prompt next to an improved version; they pick one
   const [enhance, setEnhance] = useState<{
@@ -191,12 +325,15 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
 
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!inputText.trim() || isLoading) return;
+    if (!canSend) return;
     setEnhance(null);
     // Sent while still recording: drop the recording instead of adding it to the next message
     if (voice.isListening) voice.cancel();
-    onSendMessage(inputText);
+    onSendMessage(inputText, { attachments: readyFiles.map((f) => f.attachment!) });
     setInputText('');
+    pendingFiles.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
+    setPendingFiles([]);
+    setAttachError(null);
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
@@ -358,15 +495,16 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                         isUser ? 'items-end max-w-[85%] sm:max-w-[75%]' : 'items-start flex-1 min-w-0'
                       }`}
                     >
+                      {isUser && message.attachments?.length ? <MessageAttachments attachments={message.attachments} /> : null}
                       <div
                         className={
                           isUser
-                            ? 'bg-[#f4f4f4] dark:bg-[#2f2f2f] text-gray-900 dark:text-[#ececec] px-5 py-3 rounded-3xl text-base leading-7 shadow-xs'
+                            ? `bg-[#f4f4f4] dark:bg-[#2f2f2f] text-gray-900 dark:text-[#ececec] px-5 py-3 rounded-3xl text-base leading-7 shadow-xs ${message.content ? '' : 'hidden'}`
                             : 'text-gray-900 dark:text-[#ececec] w-full py-1 text-base leading-7'
                         }
                       >
                         {isUser ? (
-                          <div className="whitespace-pre-wrap">{message.content}</div>
+                          message.content ? <div className="whitespace-pre-wrap">{message.content}</div> : null
                         ) : (
                           <>
                           {message.reasoning && (
@@ -560,14 +698,83 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
               </div>
             )}
 
+            {/* Files dropped anywhere on the box are attached */}
+            <div
+              onDragOver={(e) => {
+                if (!e.dataTransfer.types.includes('Files')) return;
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setIsDragging(false);
+              }}
+              onDrop={(e) => {
+                if (!e.dataTransfer.files.length) return;
+                e.preventDefault();
+                setIsDragging(false);
+                addFiles(e.dataTransfer.files);
+              }}
+              className={`rounded-3xl bg-white dark:bg-[#202024] border shadow-md shadow-gray-200/50 dark:shadow-black/20 focus-within:border-orange-500 dark:focus-within:border-orange-500 focus-within:ring-2 focus-within:ring-orange-500/20 transition-all ${
+                isDragging ? 'border-orange-500 ring-2 ring-orange-500/30' : 'border-gray-200 dark:border-zinc-700/80'
+              }`}
+            >
+            {/* Attached files, waiting to be sent */}
+            {pendingFiles.length > 0 && (
+              <div className="flex gap-2 overflow-x-auto px-3 pt-3" aria-label="Attached files">
+                {pendingFiles.map((f) => (
+                  <div
+                    key={f.localId}
+                    title={f.error ? `${f.name}: ${f.error}` : f.name}
+                    className={`relative shrink-0 flex items-center gap-2 rounded-xl border ${
+                      f.status === 'error' ? 'border-rose-300 dark:border-rose-500/50' : 'border-gray-200 dark:border-zinc-700'
+                    } bg-gray-50 dark:bg-zinc-800/70 ${f.isImage ? 'p-0' : 'pl-2 pr-7 py-1.5 max-w-52'}`}
+                  >
+                    {f.isImage && f.previewUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={f.previewUrl} alt={f.name} className="w-14 h-14 rounded-xl object-cover" />
+                    ) : (
+                      <>
+                        <span className="w-8 h-8 rounded-lg bg-orange-500/10 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
+                          {f.status === 'error' ? <AlertCircle className="w-4 h-4 text-rose-500" /> : <FileText className="w-4 h-4" />}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate text-xs font-medium text-gray-900 dark:text-zinc-100">{f.name}</span>
+                          <span className={`block truncate text-[11px] ${f.status === 'error' ? 'text-rose-600 dark:text-rose-400' : 'text-gray-500 dark:text-zinc-400'}`}>
+                            {f.status === 'uploading' ? 'Uploading…' : f.status === 'error' ? f.error : formatBytes(f.size)}
+                          </span>
+                        </span>
+                      </>
+                    )}
+                    {f.isImage && f.status !== 'ready' && (
+                      <span className="absolute inset-0 rounded-xl bg-black/40 flex items-center justify-center">
+                        {f.status === 'uploading' ? <Loader2 className="w-4 h-4 text-white animate-spin" /> : <AlertCircle className="w-4 h-4 text-white" />}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => removePending(f.localId)}
+                      title="Remove"
+                      aria-label={`Remove ${f.name}`}
+                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-zinc-900/80 text-white flex items-center justify-center hover:bg-zinc-900"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
             {/* One row: the text grows upward, mic and send stay together at the bottom right */}
-            <div className="flex items-end gap-1.5 pl-4 pr-2 py-2 rounded-3xl bg-white dark:bg-[#202024] border border-gray-200 dark:border-zinc-700/80 shadow-md shadow-gray-200/50 dark:shadow-black/20 focus-within:border-orange-500 dark:focus-within:border-orange-500 focus-within:ring-2 focus-within:ring-orange-500/20 transition-all">
+            <div className="flex items-end gap-1.5 pl-2 pr-2 py-2">
+              {/* "+" menu: files, photos, documents, camera (guests are asked to log in) */}
+              <AttachMenu canAttach={canAttach} attachedCount={pendingFiles.length} onPick={addFiles} onLogin={onLogin} />
               <textarea
                 ref={textareaRef}
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Ask Leo anything…"
+                onPaste={handlePaste}
+                placeholder={pendingFiles.length ? 'Ask about the file…' : 'Ask Leo anything…'}
                 rows={1}
                 className="flex-1 min-w-0 self-center bg-transparent py-1.5 text-base leading-6 text-gray-900 dark:text-zinc-100 placeholder-gray-500 dark:placeholder-zinc-400 focus:outline-hidden resize-none max-h-45"
               />
@@ -630,9 +837,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                   <button
                     type="button"
                     onClick={() => handleSubmit()}
-                    disabled={!inputText.trim() || isLoading}
+                    disabled={!canSend}
                     className={`w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 ${
-                      inputText.trim() && !isLoading
+                      canSend
                         ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 hover:opacity-90 cursor-pointer shadow-xs'
                         : 'bg-gray-100 dark:bg-zinc-800 text-gray-400 dark:text-zinc-600 cursor-not-allowed opacity-50'
                     }`}
@@ -644,9 +851,17 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                 )}
               </div>
             </div>
+            </div>
 
-            {/* Footer: voice error, remaining messages when running low, otherwise the disclaimer */}
-            {voice.error ? (
+            {/* Footer: attach or voice error, remaining messages when running low, otherwise the disclaimer */}
+            {attachError ? (
+              <div className="text-center mt-2 text-[11px] text-rose-600 dark:text-rose-400" role="alert">
+                {attachError}{' '}
+                <button onClick={() => setAttachError(null)} className="underline font-medium">
+                  Dismiss
+                </button>
+              </div>
+            ) : voice.error ? (
               <div className="text-center mt-2 text-[11px] text-rose-600 dark:text-rose-400" role="alert">
                 {voice.error}{' '}
                 <button onClick={voice.clearError} className="underline font-medium">

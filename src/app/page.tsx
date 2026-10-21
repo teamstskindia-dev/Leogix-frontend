@@ -11,6 +11,7 @@ import { UpgradeModal } from '@/components/UpgradeModal';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import {
   AppMode,
+  Attachment,
   ChatMessage,
   CodeArtifact,
   DateGroup,
@@ -32,6 +33,7 @@ const DAY_MS = 1000 * 60 * 60 * 24;
 function getDateGroup(dateStr: string): DateGroup {
   const d = new Date(dateStr);
   const startOfToday = new Date();
+  
   startOfToday.setHours(0, 0, 0, 0);
   const diff = startOfToday.getTime() - d.getTime();
   if (diff <= 0) return 'Today';
@@ -85,6 +87,7 @@ interface ApiMessage {
   content: string;
   tokens?: number | null;
   sources?: { title: string; url: string }[] | null;
+  attachments?: Attachment[];
   createdAt: string;
 }
 
@@ -233,6 +236,7 @@ function LeogixApp() {
             content: m.content,
             tokenCount: m.tokens ?? undefined,
             sources: Array.isArray(m.sources) && m.sources.length ? m.sources : undefined,
+            attachments: Array.isArray(m.attachments) && m.attachments.length ? m.attachments : undefined,
             timestamp: formatTime(m.createdAt),
             artifacts: m.role === 'assistant' ? extractArtifacts(m.content, m.id) : undefined,
           }));
@@ -282,9 +286,15 @@ function LeogixApp() {
   };
 
   // Handle sending new chat message with real-time SSE streaming
-  const handleSendMessage = async (content: string, opts: { regenerate?: boolean } = {}) => {
+  const handleSendMessage = async (
+    content: string,
+    opts: { regenerate?: boolean; attachments?: Attachment[] } = {}
+  ) => {
     const text = content.trim();
-    if (!text || isLoading) return;
+    const files = opts.attachments ?? [];
+    // A message can be just a file (e.g. a photo with no question)
+    if ((!text && !files.length) || isLoading) return;
+    const sidebarText = text || files.map((f) => f.name).join(', ');
     const regenerate = !!opts.regenerate;
     loadRequestRef.current++;
     setIsConversationLoading(false);
@@ -301,12 +311,12 @@ function LeogixApp() {
         setSessions((prev) => [
           {
             id: conversationId!,
-            title: generateSmartSidebarTitle(text),
+            title: generateSmartSidebarTitle(sidebarText),
             mode: currentMode,
             timestamp: 'Just now',
             dateGroup: 'Today',
             modelId: 'auto',
-            previewSnippet: text.slice(0, 60),
+            previewSnippet: sidebarText.slice(0, 60),
           },
           ...prev,
         ]);
@@ -317,7 +327,7 @@ function LeogixApp() {
           if (!current) return prev;
           const updated = {
             ...current,
-            previewSnippet: text.slice(0, 60),
+            previewSnippet: sidebarText.slice(0, 60),
             modelId: 'auto',
             timestamp: 'Just now',
             dateGroup: 'Today' as DateGroup,
@@ -328,13 +338,18 @@ function LeogixApp() {
     }
 
     const history = (regenerate ? chatMessages.slice(0, lastUserIndex) : chatMessages)
-      .filter((m) => !m.isError && m.content.trim())
-      .map((m) => ({ role: m.role, content: m.content }));
+      .filter((m) => !m.isError && (m.content.trim() || m.attachments?.length))
+      .map((m) => ({
+        role: m.role,
+        content: m.content,
+        ...(m.role === 'user' && m.attachments?.length ? { attachmentIds: m.attachments.map((a) => a.id) } : {}),
+      }));
 
     const userMsg: ChatMessage = {
       id: `msg-${uuid()}`,
       role: 'user',
       content: text,
+      ...(files.length ? { attachments: files } : {}),
       timestamp: formatTime(),
     };
     const assistantMsgId = `msg-${uuid()}`;
@@ -366,6 +381,7 @@ function LeogixApp() {
         headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({
           message: text,
+          attachmentIds: files.map((f) => f.id),
           conversationId,
           history,
           regenerate,
@@ -557,7 +573,7 @@ function LeogixApp() {
 
   const handleRegenerate = () => {
     const lastUser = [...chatMessages].reverse().find((m) => m.role === 'user');
-    if (lastUser) void handleSendMessage(lastUser.content, { regenerate: true });
+    if (lastUser) void handleSendMessage(lastUser.content, { regenerate: true, attachments: lastUser.attachments });
   };
 
   // Global Keyboard Shortcuts (Ctrl/Cmd + K, B, Shift+O, \)
@@ -671,6 +687,7 @@ function LeogixApp() {
             usage={usage}
             onLogin={() => openAuthModal('login')}
             onUpgrade={upgradeHandler}
+            canAttach={!!user}
             activeArtifact={activeArtifact}
             onSelectArtifact={(art) => setActiveArtifact(art)}
             isArtifactPanelOpen={isArtifactPanelOpen}

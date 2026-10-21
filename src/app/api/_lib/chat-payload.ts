@@ -8,8 +8,15 @@ const MAX_MESSAGE_CHARS = 30000;
 const RECENT_FULL = 6;
 const OLDER_MESSAGE_CHARS = 4000;
 
+// Matches MAX_ATTACHMENTS_PER_MESSAGE in the backend
+const MAX_ATTACHMENTS = 5;
+
+const attachmentIdsOf = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string' && id.length <= 64).slice(0, MAX_ATTACHMENTS) : [];
+
 export interface ChatRequestBody {
   message?: unknown;
+  attachmentIds?: unknown;
   model?: unknown;
   history?: unknown;
   conversationId?: unknown;
@@ -19,21 +26,28 @@ export interface ChatRequestBody {
 
 export function buildChatPayload(body: ChatRequestBody) {
   const message = typeof body.message === 'string' ? body.message.trim() : '';
-  if (!message) return null;
+  const attachmentIds = attachmentIdsOf(body.attachmentIds);
+  // A message can be just a file ("what's in this photo" is implied)
+  if (!message && !attachmentIds.length) return null;
 
   const history = Array.isArray(body.history) ? body.history : [];
-  const messages = history
+  const messages: { role: string; content: string; attachmentIds?: string[] }[] = history
     .filter(
-      (m): m is { role: string; content: string } =>
-        !!m && typeof m.content === 'string' && m.content.trim() !== '',
+      (m): m is { role: string; content: string; attachmentIds?: unknown } =>
+        !!m && typeof m.content === 'string' && (m.content.trim() !== '' || attachmentIdsOf(m.attachmentIds).length > 0),
     )
     .slice(-MAX_HISTORY)
     // Backend rejects any single message over 32k chars; trim long old replies instead of failing
-    .map((m, i, all) => ({
-      role: m.role === 'user' ? 'user' : 'assistant',
-      content: m.content.slice(0, i >= all.length - RECENT_FULL ? MAX_MESSAGE_CHARS : OLDER_MESSAGE_CHARS),
-    }));
-  messages.push({ role: 'user', content: message });
+    .map((m, i, all) => {
+      const role = m.role === 'user' ? 'user' : 'assistant';
+      const ids = role === 'user' ? attachmentIdsOf(m.attachmentIds) : [];
+      return {
+        role,
+        content: m.content.slice(0, i >= all.length - RECENT_FULL ? MAX_MESSAGE_CHARS : OLDER_MESSAGE_CHARS),
+        ...(ids.length ? { attachmentIds: ids } : {}),
+      };
+    });
+  messages.push({ role: 'user', content: message, ...(attachmentIds.length ? { attachmentIds } : {}) });
 
   const payload: Record<string, unknown> = { messages };
   if (typeof body.model === 'string' && body.model) payload.model = body.model;
