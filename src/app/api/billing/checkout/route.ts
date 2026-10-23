@@ -4,3 +4,4 @@ import { proxy } from '../../_lib/backend';
 export async function POST(req: Request) {
   return proxy(req, '/billing/checkout', { method: 'POST', body: {}, fallbackError: 'Could not start the payment' });
 }
+ 
