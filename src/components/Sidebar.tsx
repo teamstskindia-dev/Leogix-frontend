@@ -18,6 +18,7 @@ import {
   LogOut,
   Sparkles,
   X,
+  ChartBar,
 } from 'lucide-react';
 import { AppMode, DATE_GROUPS, Session } from '@/types';
 import { useAuth } from '@/context/AuthContext';
@@ -372,8 +373,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </div>
                 </div>
 
-                {/* Actions: Log out, Theme, Settings */}
+                {/* Actions: Admin dashboard, Log out, Theme, Settings */}
                 <div className="flex items-center gap-0.5">
+                  {user.role === 'admin' && (
+                    <a
+                      href="/admin"
+                      title="Usage & costs (admin)"
+                      className="p-1.5 rounded-lg text-gray-500 dark:text-zinc-400 hover:text-orange-600 dark:hover:text-orange-400 hover:bg-gray-200/60 dark:hover:bg-zinc-800/60 transition-colors"
+                    >
+                      <ChartBar className="w-3.5 h-3.5" />
+                    </a>
+                  )}
                   <button
                     onClick={logout}
                     title="Log out"
