@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback } from 'react';
 
 export interface AuthUser {
   id: string;
@@ -45,6 +45,28 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 // Where the old (pre-cookie) login stored its token; migrated once, then removed
 const LEGACY_TOKEN_KEY = 'leogix_auth_token';
 const NO_HEADERS: Record<string, string> = {};
+
+// Who was signed in last time (display fields only, never the token), so a reload shows the
+// signed-in app at once instead of flashing the guest screen while the session is checked.
+// The server check still decides: an expired session switches to guest right after.
+const USER_HINT_KEY = 'leogix_user_hint';
+
+function readUserHint(): AuthUser | null {
+  try {
+    const hint = JSON.parse(localStorage.getItem(USER_HINT_KEY) ?? 'null');
+    return hint && typeof hint.id === 'string' && typeof hint.email === 'string' ? hint : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveUserHint(user: AuthUser | null) {
+  try {
+    if (!user) return localStorage.removeItem(USER_HINT_KEY);
+    const { id, email, name, avatarUrl, role, plan, planExpiresAt, emailVerified } = user;
+    localStorage.setItem(USER_HINT_KEY, JSON.stringify({ id, email, name, avatarUrl, role, plan, planExpiresAt, emailVerified }));
+  } catch {}
+}
 
 async function postJson(url: string, body: unknown, method = 'POST') {
   const res = await fetch(url, {
@@ -94,6 +116,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loadSession();
     } catch {}
   }, [loadSession]);
+
+  // Before the first paint: show who was signed in last time while the session is being checked
+  useLayoutEffect(() => {
+    const hint = readUserHint();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from localStorage before paint
+    if (hint) setUser(hint);
+  }, []);
+
+  // Keep the hint in step with the confirmed session (signed in, switched account, signed out)
+  useEffect(() => {
+    if (!isLoading) saveUserHint(user);
+  }, [user, isLoading]);
 
   // Restore the session on page load (and migrate an old localStorage token into the cookie once)
   useEffect(() => {
@@ -184,6 +218,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
     } catch {}
+    saveUserHint(null);
     setUser(null);
   }, []);
 
