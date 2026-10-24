@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import { AuthProvider } from "@/context/AuthContext";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -58,7 +59,8 @@ export default function RootLayout({
         />
       </head>
       <body className="h-full w-full bg-white dark:bg-[#18181b] text-zinc-900 dark:text-zinc-100 overflow-hidden transition-colors duration-150">
-        {children}
+        {/* Here rather than in a page, so moving between pages (chat ⇄ admin) keeps the session */}
+        <AuthProvider>{children}</AuthProvider>
       </body>
     </html>
   );

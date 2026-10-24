@@ -73,7 +73,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   mobileOpen = false,
   onCloseMobile,
 }) => {
-  const { user, logout, openAuthModal } = useAuth();
+  // While the session is still being checked (and nobody was remembered), show neither the
+  // signed-in profile nor the guest "Log in" prompts, so a signed-in user never sees them flash
+  const { user, isLoading: isAuthLoading, logout, openAuthModal } = useAuth();
   const isPro = user?.plan === 'pro' && (!user.planExpiresAt || new Date(user.planExpiresAt) > new Date());
   const newChatKeys = useShortcut('Shift', 'O');
   const [searchQuery, setSearchQuery] = useState('');
@@ -216,7 +218,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className="flex-1 overflow-y-auto px-3 py-2 min-h-0">
         {!isCollapsed ? (
           <div className="space-y-4">
-            {!user && (
+            {!user && !isAuthLoading && (
               // Guests can chat, but history is an account feature (same as ChatGPT)
               <div className="mx-1 mt-1 p-3 rounded-xl border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/40">
                 <div className="text-sm font-semibold text-gray-900 dark:text-zinc-100">
@@ -297,6 +299,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 {(user.name || user.email || 'A').slice(0, 2).toUpperCase()}
               </button>
+            ) : isAuthLoading ? (
+              <div className="w-9 h-9 rounded-xl bg-gray-200/70 dark:bg-zinc-800 animate-pulse" />
             ) : (
               <button
                 onClick={() => openAuthModal('login')}
@@ -411,6 +415,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   >
                     <Settings className="w-3.5 h-3.5" />
                   </button>
+                </div>
+              </div>
+            ) : isAuthLoading ? (
+              <div className="flex items-center gap-2.5 p-1">
+                <div className="w-8 h-8 rounded-full bg-gray-200/70 dark:bg-zinc-800 animate-pulse shrink-0" />
+                <div className="flex-1 space-y-1.5">
+                  <div className="h-3 w-24 rounded bg-gray-200/70 dark:bg-zinc-800 animate-pulse" />
+                  <div className="h-2.5 w-32 rounded bg-gray-200/70 dark:bg-zinc-800 animate-pulse" />
                 </div>
               </div>
             ) : (

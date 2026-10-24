@@ -8,7 +8,7 @@ import { CommandPalette } from '@/components/CommandPalette';
 import { SettingsModal } from '@/components/SettingsModal';
 import { AuthModal } from '@/components/AuthModal';
 import { UpgradeModal } from '@/components/UpgradeModal';
-import { AuthProvider, useAuth } from '@/context/AuthContext';
+import { useAuth } from '@/context/AuthContext';
 import {
   AppMode,
   Attachment,
@@ -99,7 +99,6 @@ function LeogixApp() {
   const {
     user,
     authHeaders,
-    isLoading: isAuthLoading,
     isAuthModalOpen,
     openAuthModal,
     closeAuthModal,
@@ -172,10 +171,11 @@ function LeogixApp() {
     setTheme(document.documentElement.classList.contains('dark') ? 'dark' : 'light');
   }, []);
 
-  // Load saved conversations once auth is resolved. Guests have no saved history.
+  // Load saved conversations for a signed-in user (also the remembered one, while the session is
+  // still being checked: a stale session gets a 401 and signs out). Guests have no saved history.
   const userId = user?.id;
   useEffect(() => {
-    if (isAuthLoading || !userId) return;
+    if (!userId) return;
 
     let cancelled = false;
     (async () => {
@@ -209,7 +209,7 @@ function LeogixApp() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthLoading, userId, authHeaders, logout]);
+  }, [userId, authHeaders, logout]);
 
   const loadConversationMessages = useCallback(
     async (conversationId: string, opts: { silent?: boolean } = {}) => {
@@ -746,10 +746,7 @@ function LeogixRoot() {
   return <LeogixApp key={user?.id ?? 'guest'} />;
 }
 
+// AuthProvider lives in the root layout, so the session survives moving between pages
 export default function Home() {
-  return (
-    <AuthProvider>
-      <LeogixRoot />
-    </AuthProvider>
-  );
+  return <LeogixRoot />;
 }
