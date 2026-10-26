@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { Code2, Eye, FileText, Maximize2, Minimize2, X, Download } from 'lucide-react';
-import { CodeArtifact } from '@/types';
+import { CodeArtifact } from '@/types'; 
 import { CopyButton } from './CopyButton';
 import { MarkdownMessage } from './MarkdownMessage';
 import { highlightCode } from '@/utils/highlight';
