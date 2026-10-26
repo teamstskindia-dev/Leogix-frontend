@@ -25,7 +25,6 @@ import { useIsMobile } from '@/hooks/useIsMobile';
 import { isNewChatShortcut } from '@/hooks/useShortcut';
 import { useFeatures } from '@/hooks/useFeatures';
 
-// Like ChatGPT: after a few guest replies, suggest logging in (once per visit)
 const GUEST_NUDGE_AFTER_REPLIES = 3;
 
 const DAY_MS = 1000 * 60 * 60 * 24;
