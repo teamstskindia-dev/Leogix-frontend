@@ -1,5 +1,4 @@
 'use client';
-
 import React, { useState, useEffect, useCallback, useRef, useEffectEvent } from 'react';
 import { Sidebar } from '@/components/Sidebar';
 import { HeaderBar } from '@/components/HeaderBar';
@@ -26,7 +25,6 @@ import { isNewChatShortcut } from '@/hooks/useShortcut';
 import { useFeatures } from '@/hooks/useFeatures';
 
 const GUEST_NUDGE_AFTER_REPLIES = 3;
-
 const DAY_MS = 1000 * 60 * 60 * 24;
 
 function getDateGroup(dateStr: string): DateGroup {
@@ -287,7 +285,12 @@ function LeogixApp() {
   // Handle sending new chat message with real-time SSE streaming
   const handleSendMessage = async (
     content: string,
-    opts: { regenerate?: boolean; attachments?: Attachment[] } = {}
+    opts: {
+      regenerate?: boolean;
+      attachments?: Attachment[];
+      mode?: 'image';
+      imageOptions?: { style?: string; aspectRatio?: string };
+    } = {}
   ) => {
     const text = content.trim();
     const files = opts.attachments ?? [];
@@ -349,6 +352,7 @@ function LeogixApp() {
       role: 'user',
       content: text,
       ...(files.length ? { attachments: files } : {}),
+      ...(opts.mode === 'image' ? { imageRequest: true, imageOptions: opts.imageOptions } : {}),
       timestamp: formatTime(),
     };
     const assistantMsgId = `msg-${uuid()}`;
@@ -385,6 +389,7 @@ function LeogixApp() {
           history,
           regenerate,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          ...(opts.mode === 'image' ? { mode: 'image', imageOptions: opts.imageOptions } : {}),
         }),
         signal: abortController.signal,
       });
@@ -396,6 +401,11 @@ function LeogixApp() {
         if (res.status === 429 && data.code === 'quota_exceeded' && data.scope === 'guest') openAuthModal('login');
         // Free user out of messages: show the plans, like ChatGPT
         if (res.status === 429 && data.code === 'quota_exceeded' && data.scope === 'free' && payments) setIsUpgradeOpen(true);
+        // Pictures: guests are asked to log in; a free user out of today's images sees the plans
+        if (res.status === 429 && data.code === 'image_quota_exceeded') {
+          if (data.scope === 'guest') openAuthModal('login');
+          else if (data.scope === 'free' && payments) setIsUpgradeOpen(true);
+        }
         updateMessage(
           assistantMsgId,
           errorMessage(assistantMsgId, data.error || 'Something went wrong. Please try again.')
@@ -409,8 +419,10 @@ function LeogixApp() {
         chunk?: string;
         title?: string;
         meta?: { attempt: number; notice?: string };
-        status?: 'searching';
+        status?: 'searching' | 'generating_image' | 'thinking';
+        label?: string;
         sources?: { title: string; url: string }[];
+        images?: Attachment[];
         reasoning?: string;
         error?: string;
         truncated?: boolean;
@@ -429,6 +441,12 @@ function LeogixApp() {
           updateMessage(assistantMsgId, { notice: event.meta.notice, reasoning });
         }
         if (event.status === 'searching') updateMessage(assistantMsgId, { searching: true });
+        if (event.status === 'generating_image') updateMessage(assistantMsgId, { generatingImage: true, ...(event.label ? { imageLabel: event.label } : {}) });
+        if (event.status === 'thinking') {
+          thinkingStartedAt ??= Date.now();
+          updateMessage(assistantMsgId, { thinking: true });
+        }
+        if (event.images) updateMessage(assistantMsgId, { attachments: event.images, generatingImage: false });
         if (event.sources) updateMessage(assistantMsgId, { sources: event.sources });
         if (event.reasoning) {
           thinkingStartedAt ??= Date.now();
@@ -440,7 +458,7 @@ function LeogixApp() {
           const thinkingMs =
             !accumulated && thinkingStartedAt ? Date.now() - thinkingStartedAt : undefined;
           accumulated += event.chunk;
-          updateMessage(assistantMsgId, { content: accumulated, searching: false, ...(thinkingMs ? { thinkingMs } : {}) });
+          updateMessage(assistantMsgId, { content: accumulated, searching: false, generatingImage: false, ...(thinkingMs ? { thinkingMs } : {}) });
         }
         if (event.error) streamError = event.error;
         if (event.truncated) truncated = true;
@@ -572,7 +590,13 @@ function LeogixApp() {
 
   const handleRegenerate = () => {
     const lastUser = [...chatMessages].reverse().find((m) => m.role === 'user');
-    if (lastUser) void handleSendMessage(lastUser.content, { regenerate: true, attachments: lastUser.attachments });
+    if (lastUser)
+      void handleSendMessage(lastUser.content, {
+        regenerate: true,
+        attachments: lastUser.attachments,
+        // A picture asked for with "Create image" is created again, not answered in text
+        ...(lastUser.imageRequest ? { mode: 'image' as const, imageOptions: lastUser.imageOptions } : {}),
+      });
   };
 
   // Global Keyboard Shortcuts (Ctrl/Cmd + K, B, Shift+O, \)

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Camera, FileText, ImageIcon, LogIn, Paperclip, Plus } from 'lucide-react';
+import { Camera, FileText, ImageIcon, LogIn, Paperclip, Plus, WandSparkles } from 'lucide-react';
 import { ACCEPTED_FILES, DOCUMENT_ACCEPT, IMAGE_ACCEPT, MAX_ATTACHMENTS, MAX_FILE_BYTES, formatBytes } from '@/utils/attachments';
 
 const subscribe = () => () => {};
@@ -21,13 +21,15 @@ interface AttachMenuProps {
   attachedCount: number;
   onPick: (files: FileList) => void;
   onLogin?: () => void;
+  // "Create image": the next message becomes a picture
+  onCreateImage?: () => void;
 }
 
 /**
  * The "+" button next to the input, like ChatGPT: files, photos, documents, or the camera on
  * phones. Guests see the same menu with a prompt to log in.
  */
-export const AttachMenu: React.FC<AttachMenuProps> = ({ canAttach, attachedCount, onPick, onLogin }) => {
+export const AttachMenu: React.FC<AttachMenuProps> = ({ canAttach, attachedCount, onPick, onLogin, onCreateImage }) => {
   const [open, setOpen] = useState(false);
   // "Take a photo" only makes sense on phones and tablets
   const isTouch = useSyncExternalStore(subscribe, isTouchDevice, () => false);
@@ -109,6 +111,30 @@ export const AttachMenu: React.FC<AttachMenuProps> = ({ canAttach, attachedCount
               <LogIn className="w-3.5 h-3.5" />
               Log in to upload files
             </button>
+          )}
+
+          {onCreateImage && (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  if (!canAttach) return onLogin?.();
+                  onCreateImage();
+                }}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors"
+              >
+                <span className="w-8 h-8 rounded-lg bg-orange-500/10 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
+                  <WandSparkles className="w-4 h-4" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium text-gray-900 dark:text-zinc-100">Create image</span>
+                  <span className="block text-[11px] text-gray-500 dark:text-zinc-400 truncate">Describe it and Leo draws it</span>
+                </span>
+              </button>
+              <div className="my-1 border-t border-gray-100 dark:border-zinc-800" />
+            </>
           )}
 
           {items.map(({ label, hint, icon: Icon, accept }) => (

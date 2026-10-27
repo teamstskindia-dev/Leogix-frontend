@@ -68,6 +68,15 @@ export interface ChatMessage {
   // Live web search: true while results are being fetched; then the pages the answer used
   searching?: boolean;
   sources?: { title: string; url: string }[];
+  // A picture is being created for this reply (its files arrive in `attachments`)
+  generatingImage?: boolean;
+  // Sent with "Create image": regenerating creates a picture again (with the same style / shape)
+  imageRequest?: boolean;
+  imageOptions?: { style?: string; aspectRatio?: string };
+  // What is being made, e.g. "Creating a wide illustration…"
+  imageLabel?: string;
+  // A harder question: show "Thinking" (with a timer) even if the model shares no thinking text
+  thinking?: boolean;
   // A reply received in this session: shown with a typing effect (saved history appears at once)
   animate?: boolean;
 }
