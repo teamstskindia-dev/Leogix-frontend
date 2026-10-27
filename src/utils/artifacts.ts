@@ -1,4 +1,5 @@
 import { CodeArtifact } from '@/types';
+import { isFileType } from './files';
 
 // Like Claude: short snippets stay inline in the chat; only long pieces go to the side canvas.
 export const LONG_CODE_LINES = 20;
@@ -81,6 +82,8 @@ export function extractArtifacts(content: string, idPrefix = 'art'): CodeArtifac
     const lang = (match[1] || '').toLowerCase();
     const body = match[2].replace(/\n$/, '');
     const index = artifacts.length;
+    // Files (Excel, CSV, PDF, Word, PowerPoint) get their own download card, not the canvas
+    if (isFileType(lang)) continue;
 
     if (lang === DOCUMENT_LANG) {
       if (!isLongDocument(body)) continue;

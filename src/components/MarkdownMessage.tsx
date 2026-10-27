@@ -3,7 +3,9 @@
 import React from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { FileText, Code2, PanelRightOpen, Image as ImageIcon } from 'lucide-react';
+import { FileText, Code2, PanelRightOpen, Image as ImageIcon, Download, LoaderCircle } from 'lucide-react';
+import { FileCard, useFileDownload } from './FileCard';
+import { isFileType } from '@/utils/files';
 import { CodeArtifact } from '@/types';
 import { CopyButton } from './CopyButton';
 import { highlightCode } from '@/utils/highlight';
@@ -38,9 +40,12 @@ const CodeBlock: React.FC<{ lang: string; code: string }> = ({ lang, code }) => 
   </div>
 );
 
-// Short written deliverable (email, message, post...) shown inline in a box with Copy
+// Short written deliverable (email, message, post...) shown inline in a box with Copy,
+// and downloadable as PDF or Word
 const DocumentBlock: React.FC<{ text: string }> = ({ text }) => {
   const { title, body } = splitDocumentTitle(text);
+  const { busy, error, download } = useFileDownload();
+  const asFile = `# ${title}\n\n${body}`;
   return (
     <div className="my-4 rounded-xl border border-gray-200 dark:border-zinc-800 bg-white dark:bg-[#1c1c20] shadow-xs overflow-hidden">
       <div className="flex items-center justify-between pl-4 pr-1.5 py-1.5 border-b border-gray-200 dark:border-zinc-800 bg-gray-50 dark:bg-zinc-800/40">
@@ -48,8 +53,24 @@ const DocumentBlock: React.FC<{ text: string }> = ({ text }) => {
           <FileText className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0" />
           <span className="text-sm font-medium text-gray-900 dark:text-zinc-100 truncate">{title}</span>
         </div>
-        <CopyButton text={markdownToPlainText(body)} />
+        <div className="flex items-center gap-0.5 shrink-0">
+          {(['pdf', 'docx'] as const).map((type) => (
+            <button
+              key={type}
+              type="button"
+              onClick={() => void download(type, asFile)}
+              disabled={!!busy}
+              title={`Download as ${type === 'pdf' ? 'PDF' : 'Word'}`}
+              className="flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-gray-500 hover:bg-gray-200/60 hover:text-gray-900 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-zinc-700/60 dark:hover:text-zinc-100"
+            >
+              {busy === type ? <LoaderCircle className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3" />}
+              {type === 'pdf' ? 'PDF' : 'Word'}
+            </button>
+          ))}
+          <CopyButton text={markdownToPlainText(body)} />
+        </div>
       </div>
+      {error && <p className="px-4 pt-2 text-xs text-rose-600 dark:text-rose-400">{error}</p>}
       <div className="px-5 py-4">
         <MarkdownBody content={body} />
       </div>
@@ -195,6 +216,8 @@ function baseComponents(
       const lang = /language-([\w+#.-]+)/.exec(child?.props?.className || '')?.[1]?.toLowerCase() ?? '';
       const raw = String(child?.props?.children ?? '').replace(/\n$/, '');
 
+      // A file Leo made (Excel, CSV, PDF, Word, PowerPoint): a card with Download
+      if (isFileType(lang)) return <FileCard type={lang} text={raw} renderMarkdown={(md) => <MarkdownBody content={md} />} />;
       const artifact = findArtifactForBlock(artifacts, raw);
       if (artifact) return <ArtifactCard artifact={artifact} onOpen={onOpenArtifact} />;
       if (lang === DOCUMENT_LANG) return <DocumentBlock text={raw} />;

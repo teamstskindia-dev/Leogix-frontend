@@ -18,6 +18,9 @@ import {
   X,
   FileText,
   AlertCircle,
+  Download,
+  ImageIcon,
+  WandSparkles,
 } from 'lucide-react';
 import { AttachMenu } from './AttachMenu';
 import { Attachment, ChatMessage, CodeArtifact } from '@/types';
@@ -113,6 +116,82 @@ const MessageAttachments: React.FC<{ attachments: Attachment[] }> = ({ attachmen
   </div>
 );
 
+// ---------- "Create image" choices ----------
+
+type ImageStyleChoice = '' | 'photo' | 'illustration' | 'text' | 'logo';
+type ImageShapeChoice = '' | '1:1' | '16:9' | '9:16';
+export interface ImageOptions {
+  style?: Exclude<ImageStyleChoice, ''>;
+  aspectRatio?: Exclude<ImageShapeChoice, ''>;
+}
+
+const IMAGE_STYLE_CHOICES: { value: ImageStyleChoice; label: string }[] = [
+  { value: '', label: 'Auto' },
+  { value: 'photo', label: 'Photo' },
+  { value: 'illustration', label: 'Art' },
+  { value: 'text', label: 'Text / Poster' },
+  { value: 'logo', label: 'Logo' },
+];
+const IMAGE_SHAPE_CHOICES: { value: ImageShapeChoice; label: string }[] = [
+  { value: '', label: 'Auto' },
+  { value: '1:1', label: 'Square' },
+  { value: '16:9', label: 'Wide' },
+  { value: '9:16', label: 'Tall' },
+];
+const IMAGE_IDEAS = [
+  'A cozy chai stall in the monsoon rain, watercolour',
+  'Logo for my bakery "Sweet Crumbs"',
+  'YouTube thumbnail: "Top 5 Phones 2026"',
+];
+
+/** A small labelled row of pill buttons (one choice). */
+function ChoiceRow<T extends string>({ label, options, value, onChange }: { label: string; options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
+  return (
+    <div className="flex items-center gap-1" role="radiogroup" aria-label={label}>
+      <span className="mr-0.5 text-[11px] font-medium text-gray-400 dark:text-zinc-500">{label}</span>
+      {options.map((o) => (
+        <button
+          key={o.value || 'auto'}
+          type="button"
+          role="radio"
+          aria-checked={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={`rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors ${
+            value === o.value
+              ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+              : 'text-gray-600 hover:bg-gray-100 dark:text-zinc-300 dark:hover:bg-zinc-800'
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Pictures Leo created: shown large, open full size on click, with a download button. */
+const GeneratedImages: React.FC<{ images: Attachment[] }> = ({ images }) => (
+  <div className="mb-3 flex flex-wrap gap-3">
+    {images.map((img) => (
+      <div key={img.id} className="group relative max-w-md overflow-hidden rounded-2xl border border-gray-200 dark:border-zinc-700 bg-gray-50 dark:bg-zinc-800">
+        <a href={attachmentUrl(img.id)} target="_blank" rel="noopener noreferrer" title="Open full size">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={attachmentUrl(img.id)} alt="Image created by Leo" className="block h-auto w-full max-h-[32rem] object-contain" />
+        </a>
+        <a
+          href={attachmentUrl(img.id)}
+          download={img.name}
+          title="Download"
+          className="absolute right-2 top-2 flex items-center gap-1 rounded-lg bg-black/60 px-2 py-1 text-xs font-medium text-white opacity-0 backdrop-blur-sm transition-opacity hover:bg-black/75 group-hover:opacity-100 focus:opacity-100 [@media(pointer:coarse)]:opacity-100"
+        >
+          <Download className="h-3.5 w-3.5" />
+          Download
+        </a>
+      </div>
+    ))}
+  </div>
+);
+
 /** A file in the input box: uploading, ready to send, or failed. */
 interface PendingFile {
   localId: string;
@@ -127,7 +206,8 @@ interface PendingFile {
 
 interface ChatWorkspaceProps {
   messages: ChatMessage[];
-  onSendMessage: (content: string, opts?: { attachments?: Attachment[] }) => void;
+  // mode 'image': create a picture from the message ("Create image" in the + menu)
+  onSendMessage: (content: string, opts?: { attachments?: Attachment[]; mode?: 'image'; imageOptions?: ImageOptions }) => void;
   // Logged-in users can attach files; guests are asked to log in
   canAttach?: boolean;
   onRegenerate?: () => void;
@@ -185,6 +265,11 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
   const [attachError, setAttachError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  // "Create image" chosen in the + menu: the next message becomes a picture
+  const [imageMode, setImageMode] = useState(false);
+  // Style / shape for that picture ('' = Auto: Leo decides from the description)
+  const [imageStyle, setImageStyle] = useState<ImageStyleChoice>('');
+  const [imageShape, setImageShape] = useState<ImageShapeChoice>('');
   const readyFiles = pendingFiles.filter((f) => f.status === 'ready' && f.attachment);
   const isUploading = pendingFiles.some((f) => f.status === 'uploading');
   // A failed file blocks sending, so the message never goes out silently without it
@@ -276,6 +361,8 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
             .filter((m) => !m.isError && m.content.trim())
             .slice(-6)
             .map((m) => ({ role: m.role, content: m.content.slice(0, 2000) })),
+          // "Create image" mode: improve it as a picture description
+          ...(imageMode ? { mode: 'image' } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -329,7 +416,16 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
     setEnhance(null);
     // Sent while still recording: drop the recording instead of adding it to the next message
     if (voice.isListening) voice.cancel();
-    onSendMessage(inputText, { attachments: readyFiles.map((f) => f.attachment!) });
+    onSendMessage(inputText, {
+      attachments: readyFiles.map((f) => f.attachment!),
+      ...(imageMode
+        ? {
+            mode: 'image' as const,
+            imageOptions: { ...(imageStyle ? { style: imageStyle } : {}), ...(imageShape ? { aspectRatio: imageShape } : {}) },
+          }
+        : {}),
+    });
+    setImageMode(false);
     setInputText('');
     pendingFiles.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
     setPendingFiles([]);
@@ -475,7 +571,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
               {messages.map((message, index) => {
                 const isUser = message.role === 'user';
                 // Placeholder reply with nothing yet: the "Thinking" indicator below covers it
-                if (!isUser && !message.content && !message.reasoning) return null;
+                if (!isUser && !message.content && !message.reasoning && !message.thinking && !message.attachments?.length) return null;
                 const isStreamingThis = isLoading && index === messages.length - 1;
                 return (
                   <div
@@ -507,7 +603,8 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                           message.content ? <div className="whitespace-pre-wrap">{message.content}</div> : null
                         ) : (
                           <>
-                          {message.reasoning && (
+                          {message.attachments?.length ? <GeneratedImages images={message.attachments.filter((a) => a.kind === 'image')} /> : null}
+                          {(message.reasoning || message.thinking) && (
                             <ThinkingBlock
                               reasoning={message.reasoning}
                               isThinking={isStreamingThis && !message.content}
@@ -592,12 +689,25 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
               {isLoading &&
                 messages[messages.length - 1]?.role === 'assistant' &&
                 !messages[messages.length - 1]?.content &&
-                !messages[messages.length - 1]?.reasoning && (
+                !messages[messages.length - 1]?.reasoning &&
+                !messages[messages.length - 1]?.thinking && (
                   <div className="flex gap-3.5 justify-start animate-in fade-in duration-200">
                     <div className="w-7 h-7 rounded-xl bg-white dark:bg-zinc-800 border border-gray-200/80 dark:border-zinc-700/80 p-1 flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
                       <img src="/logo-chart-transparent.png" alt="Ask Leo" className="w-full h-full object-contain" />
                     </div>
-                    {messages[messages.length - 1]?.searching ? (
+                    {messages[messages.length - 1]?.generatingImage ? (
+                      // Picture being created (about 10-30 seconds)
+                      <div className="flex flex-col gap-2 pt-1" role="status" aria-label="Creating your image">
+                        <div className="flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-zinc-300">
+                          <WandSparkles className="w-4 h-4 text-orange-500 animate-pulse" />
+                          <span className="search-shimmer">{messages[messages.length - 1]?.imageLabel ?? 'Creating your image…'}</span>
+                        </div>
+                        <div className="relative h-64 w-64 max-w-[70vw] overflow-hidden rounded-2xl border border-gray-200 dark:border-zinc-700 bg-gradient-to-br from-orange-100 via-gray-100 to-orange-50 dark:from-zinc-800 dark:via-zinc-900 dark:to-zinc-800 animate-pulse">
+                          <ImageIcon className="absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 text-gray-300 dark:text-zinc-600" />
+                        </div>
+                        <span className="text-[11px] text-gray-400 dark:text-zinc-500">This usually takes 10–30 seconds</span>
+                      </div>
+                    ) : messages[messages.length - 1]?.searching ? (
                       // Live web search in progress (news, prices, scores...)
                       <div className="flex flex-col gap-2 pt-1" role="status" aria-label="Searching the web">
                         <div className="flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-zinc-300">
@@ -718,6 +828,54 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                 isDragging ? 'border-orange-500 ring-2 ring-orange-500/30' : 'border-gray-200 dark:border-zinc-700/80'
               }`}
             >
+            {/* "Create image" mode: the next message becomes a picture */}
+            {imageMode && (
+              <div className="flex items-center gap-2 px-3 pt-2.5">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-500/10 py-1 pl-2.5 pr-1.5 text-xs font-medium text-orange-700 dark:text-orange-300">
+                  <WandSparkles className="h-3.5 w-3.5" />
+                  Create image
+                  <button
+                    type="button"
+                    onClick={() => setImageMode(false)}
+                    title="Cancel image mode"
+                    className="rounded-full p-0.5 hover:bg-orange-500/20"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+                {usage?.images && usage.images.limit > 0 && (
+                  <span className="text-[11px] text-gray-500 dark:text-zinc-400">
+                    {usage.images.remaining} of {usage.images.limit} images left today
+                  </span>
+                )}
+              </div>
+            )}
+            {/* Style and shape (Auto = Leo decides from the description), plus ideas to start from */}
+            {imageMode && (
+              <div className="space-y-1.5 px-3 pt-2">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                  <ChoiceRow label="Style" options={IMAGE_STYLE_CHOICES} value={imageStyle} onChange={setImageStyle} />
+                  <ChoiceRow label="Shape" options={IMAGE_SHAPE_CHOICES} value={imageShape} onChange={setImageShape} />
+                </div>
+                {!inputText.trim() && !pendingFiles.length && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {IMAGE_IDEAS.map((idea) => (
+                      <button
+                        key={idea}
+                        type="button"
+                        onClick={() => {
+                          setInputText(idea);
+                          textareaRef.current?.focus();
+                        }}
+                        className="rounded-full border border-gray-200 dark:border-zinc-700 px-2.5 py-1 text-[11px] text-gray-600 dark:text-zinc-300 hover:border-orange-400 hover:text-gray-900 dark:hover:text-zinc-100 transition-colors"
+                      >
+                        {idea}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             {/* Attached files, waiting to be sent */}
             {pendingFiles.length > 0 && (
               <div className="flex gap-2 overflow-x-auto px-3 pt-3" aria-label="Attached files">
@@ -767,14 +925,31 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
             {/* One row: the text grows upward, mic and send stay together at the bottom right */}
             <div className="flex items-end gap-1.5 pl-2 pr-2 py-2">
               {/* "+" menu: files, photos, documents, camera (guests are asked to log in) */}
-              <AttachMenu canAttach={canAttach} attachedCount={pendingFiles.length} onPick={addFiles} onLogin={onLogin} />
+              <AttachMenu
+                canAttach={canAttach}
+                attachedCount={pendingFiles.length}
+                onPick={addFiles}
+                onLogin={onLogin}
+                onCreateImage={() => {
+                  setImageMode(true);
+                  textareaRef.current?.focus();
+                }}
+              />
               <textarea
                 ref={textareaRef}
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
                 onKeyDown={handleKeyDown}
                 onPaste={handlePaste}
-                placeholder={pendingFiles.length ? 'Ask about the file…' : 'Ask Leo anything…'}
+                placeholder={
+                  imageMode
+                    ? pendingFiles.length
+                      ? 'Describe how to change the picture…'
+                      : 'Describe the image you want…'
+                    : pendingFiles.length
+                      ? 'Ask about the file…'
+                      : 'Ask Leo anything…'
+                }
                 rows={1}
                 className="flex-1 min-w-0 self-center bg-transparent py-1.5 text-base leading-6 text-gray-900 dark:text-zinc-100 placeholder-gray-500 dark:placeholder-zinc-400 focus:outline-hidden resize-none max-h-45"
               />

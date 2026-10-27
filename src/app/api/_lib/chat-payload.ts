@@ -22,6 +22,8 @@ export interface ChatRequestBody {
   conversationId?: unknown;
   regenerate?: unknown;
   timeZone?: unknown;
+  mode?: unknown;
+  imageOptions?: unknown;
 }
 
 export function buildChatPayload(body: ChatRequestBody) {
@@ -55,6 +57,16 @@ export function buildChatPayload(body: ChatRequestBody) {
     payload.conversationId = body.conversationId;
   }
   if (body.regenerate === true) payload.regenerate = true;
+  // "Create image" in the composer: the backend creates a picture from this message
+  if (body.mode === 'image') {
+    payload.mode = 'image';
+    // Style / shape picked in the composer (only the known values)
+    const o = (body.imageOptions ?? {}) as { style?: unknown; aspectRatio?: unknown };
+    const options: Record<string, string> = {};
+    if (typeof o.style === 'string' && ['photo', 'text', 'illustration', 'logo'].includes(o.style)) options.style = o.style;
+    if (typeof o.aspectRatio === 'string' && ['1:1', '16:9', '9:16', '4:3', '3:4'].includes(o.aspectRatio)) options.aspectRatio = o.aspectRatio;
+    if (Object.keys(options).length) payload.imageOptions = options;
+  }
   // e.g. "Asia/Kolkata", so date/time answers use the user's clock
   if (typeof body.timeZone === 'string' && body.timeZone.length <= 64) payload.timeZone = body.timeZone;
   return payload;
