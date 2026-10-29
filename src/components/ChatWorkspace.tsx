@@ -21,6 +21,8 @@ import {
   Download,
   ImageIcon,
   WandSparkles,
+  Clapperboard,
+  Film,
 } from 'lucide-react';
 import { AttachMenu } from './AttachMenu';
 import { Attachment, ChatMessage, CodeArtifact } from '@/types';
@@ -144,6 +146,71 @@ const IMAGE_IDEAS = [
   'YouTube thumbnail: "Top 5 Phones 2026"',
 ];
 
+type VideoShapeChoice = '' | '16:9' | '9:16' | '1:1';
+export interface VideoOptions {
+  aspectRatio?: Exclude<VideoShapeChoice, ''>;
+}
+const VIDEO_SHAPE_CHOICES: { value: VideoShapeChoice; label: string }[] = [
+  { value: '', label: 'Auto' },
+  { value: '16:9', label: 'Wide' },
+  { value: '9:16', label: 'Reel' },
+  { value: '1:1', label: 'Square' },
+];
+const VIDEO_IDEAS = [
+  'A cup of chai steaming on a rainy window sill, slow push-in',
+  'Drone shot over a Kerala backwater at sunrise',
+  'A cute robot waving hello, 3D cartoon',
+];
+
+/** "1:05": how long the clip has been in the making. */
+function useElapsed(startedAt?: number) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const s = Math.max(0, Math.floor((now - (startedAt ?? now)) / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** A clip being made (30 seconds to a few minutes): label, timer and a placeholder frame. */
+const VideoProgress: React.FC<{ label?: string; startedAt?: number }> = ({ label, startedAt }) => {
+  const elapsed = useElapsed(startedAt);
+  return (
+    <div className="flex flex-col gap-2 pt-1" role="status" aria-label="Creating your video">
+      <div className="flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-zinc-300">
+        <Clapperboard className="w-4 h-4 text-orange-500 animate-pulse" />
+        <span className="search-shimmer">{label ?? 'Creating your video…'}</span>
+        <span className="tabular-nums text-xs font-normal text-gray-400 dark:text-zinc-500">{elapsed}</span>
+      </div>
+      <div className="relative aspect-video w-80 max-w-[70vw] overflow-hidden rounded-2xl border border-gray-200 dark:border-zinc-700 bg-gradient-to-br from-orange-100 via-gray-100 to-orange-50 dark:from-zinc-800 dark:via-zinc-900 dark:to-zinc-800 animate-pulse">
+        <Film className="absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 text-gray-300 dark:text-zinc-600" />
+      </div>
+      <span className="text-[11px] text-gray-400 dark:text-zinc-500">Videos take 1–2 minutes. You can leave this chat; the video will be saved here.</span>
+    </div>
+  );
+};
+
+/** Clips Leo made: played in place, with a download button. */
+const GeneratedVideos: React.FC<{ videos: Attachment[] }> = ({ videos }) => (
+  <div className="mb-3 flex flex-wrap gap-3">
+    {videos.map((v) => (
+      <div key={v.id} className="group relative max-w-md overflow-hidden rounded-2xl border border-gray-200 dark:border-zinc-700 bg-black">
+        <video src={attachmentUrl(v.id)} controls playsInline loop preload="metadata" className="block h-auto w-full max-h-[32rem]" aria-label="Video created by Leo" />
+        <a
+          href={attachmentUrl(v.id)}
+          download={v.name}
+          title="Download"
+          className="absolute right-2 top-2 flex items-center gap-1 rounded-lg bg-black/60 px-2 py-1 text-xs font-medium text-white opacity-0 backdrop-blur-sm transition-opacity hover:bg-black/75 group-hover:opacity-100 focus:opacity-100 [@media(pointer:coarse)]:opacity-100"
+        >
+          <Download className="h-3.5 w-3.5" />
+          Download
+        </a>
+      </div>
+    ))}
+  </div>
+);
+
 /** A small labelled row of pill buttons (one choice). */
 function ChoiceRow<T extends string>({ label, options, value, onChange }: { label: string; options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
   return (
@@ -206,8 +273,11 @@ interface PendingFile {
 
 interface ChatWorkspaceProps {
   messages: ChatMessage[];
-  // mode 'image': create a picture from the message ("Create image" in the + menu)
-  onSendMessage: (content: string, opts?: { attachments?: Attachment[]; mode?: 'image'; imageOptions?: ImageOptions }) => void;
+  // mode 'image' / 'video': create a picture or a clip from the message ("Create image" / "Create video" in the + menu)
+  onSendMessage: (
+    content: string,
+    opts?: { attachments?: Attachment[]; mode?: 'image' | 'video'; imageOptions?: ImageOptions; videoOptions?: VideoOptions },
+  ) => void;
   // Logged-in users can attach files; guests are asked to log in
   canAttach?: boolean;
   onRegenerate?: () => void;
@@ -270,6 +340,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   // Style / shape for that picture ('' = Auto: Leo decides from the description)
   const [imageStyle, setImageStyle] = useState<ImageStyleChoice>('');
   const [imageShape, setImageShape] = useState<ImageShapeChoice>('');
+  // "Create video" chosen in the + menu: the next message becomes a short clip
+  const [videoMode, setVideoMode] = useState(false);
+  const [videoShape, setVideoShape] = useState<VideoShapeChoice>('');
   const readyFiles = pendingFiles.filter((f) => f.status === 'ready' && f.attachment);
   const isUploading = pendingFiles.some((f) => f.status === 'uploading');
   // A failed file blocks sending, so the message never goes out silently without it
@@ -424,8 +497,10 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
             imageOptions: { ...(imageStyle ? { style: imageStyle } : {}), ...(imageShape ? { aspectRatio: imageShape } : {}) },
           }
         : {}),
+      ...(videoMode ? { mode: 'video' as const, videoOptions: videoShape ? { aspectRatio: videoShape } : {} } : {}),
     });
     setImageMode(false);
+    setVideoMode(false);
     setInputText('');
     pendingFiles.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
     setPendingFiles([]);
@@ -604,6 +679,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                         ) : (
                           <>
                           {message.attachments?.length ? <GeneratedImages images={message.attachments.filter((a) => a.kind === 'image')} /> : null}
+                          {message.attachments?.some((a) => a.kind === 'video') ? <GeneratedVideos videos={message.attachments.filter((a) => a.kind === 'video')} /> : null}
+                          {/* A saved reply whose clip is still being made (chat reopened, or the connection dropped) */}
+                          {message.generatingVideo && message.content ? <VideoProgress label={message.videoLabel} startedAt={message.videoStartedAt} /> : null}
                           {(message.reasoning || message.thinking) && (
                             <ThinkingBlock
                               reasoning={message.reasoning}
@@ -611,13 +689,16 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                               thinkingMs={message.thinkingMs}
                             />
                           )}
-                          <AssistantText
-                            message={message}
-                            onOpenArtifact={(art) => {
-                              onSelectArtifact(art);
-                              if (!isArtifactPanelOpen) onToggleArtifactPanel();
-                            }}
-                          />
+                          {/* The saved "being created" note is replaced by the live progress above */}
+                          {!message.generatingVideo && (
+                            <AssistantText
+                              message={message}
+                              onOpenArtifact={(art) => {
+                                onSelectArtifact(art);
+                                if (!isArtifactPanelOpen) onToggleArtifactPanel();
+                              }}
+                            />
+                          )}
                           {message.sources?.length ? <SourceList sources={message.sources} /> : null}
                           </>
                         )}
@@ -695,7 +776,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                     <div className="w-7 h-7 rounded-xl bg-white dark:bg-zinc-800 border border-gray-200/80 dark:border-zinc-700/80 p-1 flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
                       <img src="/logo-chart-transparent.png" alt="Ask Leo" className="w-full h-full object-contain" />
                     </div>
-                    {messages[messages.length - 1]?.generatingImage ? (
+                    {messages[messages.length - 1]?.generatingVideo ? (
+                      <VideoProgress label={messages[messages.length - 1]?.videoLabel} startedAt={messages[messages.length - 1]?.videoStartedAt} />
+                    ) : messages[messages.length - 1]?.generatingImage ? (
                       // Picture being created (about 10-30 seconds)
                       <div className="flex flex-col gap-2 pt-1" role="status" aria-label="Creating your image">
                         <div className="flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-zinc-300">
@@ -876,6 +959,48 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                 )}
               </div>
             )}
+            {/* "Create video" mode: the next message becomes a short clip (from the attached photo, if any) */}
+            {videoMode && (
+              <div className="space-y-1.5 px-3 pt-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-500/10 py-1 pl-2.5 pr-1.5 text-xs font-medium text-orange-700 dark:text-orange-300">
+                    <Clapperboard className="h-3.5 w-3.5" />
+                    Create video
+                    <button
+                      type="button"
+                      onClick={() => setVideoMode(false)}
+                      title="Cancel video mode"
+                      className="rounded-full p-0.5 hover:bg-orange-500/20"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                  {usage?.videos && usage.videos.limit > 0 && (
+                    <span className="text-[11px] text-gray-500 dark:text-zinc-400">
+                      {usage.videos.remaining} of {usage.videos.limit} video{usage.videos.limit === 1 ? '' : 's'} left today · about {usage.tier === 'pro' ? '5–10' : '5'} seconds
+                    </span>
+                  )}
+                </div>
+                <ChoiceRow label="Shape" options={VIDEO_SHAPE_CHOICES} value={videoShape} onChange={setVideoShape} />
+                {!inputText.trim() && !pendingFiles.length && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {VIDEO_IDEAS.map((idea) => (
+                      <button
+                        key={idea}
+                        type="button"
+                        onClick={() => {
+                          setInputText(idea);
+                          textareaRef.current?.focus();
+                        }}
+                        className="rounded-full border border-gray-200 dark:border-zinc-700 px-2.5 py-1 text-[11px] text-gray-600 dark:text-zinc-300 hover:border-orange-400 hover:text-gray-900 dark:hover:text-zinc-100 transition-colors"
+                      >
+                        {idea}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             {/* Attached files, waiting to be sent */}
             {pendingFiles.length > 0 && (
               <div className="flex gap-2 overflow-x-auto px-3 pt-3" aria-label="Attached files">
@@ -931,7 +1056,13 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                 onPick={addFiles}
                 onLogin={onLogin}
                 onCreateImage={() => {
+                  setVideoMode(false);
                   setImageMode(true);
+                  textareaRef.current?.focus();
+                }}
+                onCreateVideo={() => {
+                  setImageMode(false);
+                  setVideoMode(true);
                   textareaRef.current?.focus();
                 }}
               />
@@ -942,7 +1073,11 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                 onKeyDown={handleKeyDown}
                 onPaste={handlePaste}
                 placeholder={
-                  imageMode
+                  videoMode
+                    ? pendingFiles.length
+                      ? 'Describe how the photo should move…'
+                      : 'Describe the video you want…'
+                    : imageMode
                     ? pendingFiles.length
                       ? 'Describe how to change the picture…'
                       : 'Describe the image you want…'
