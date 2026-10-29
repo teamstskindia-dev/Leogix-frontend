@@ -7,6 +7,8 @@ export interface Usage {
   daily: { used: number; limit: number | null; remaining: number | null };
   // Pictures Leo can still create today (limit 0 = not available on this plan)
   images?: { used: number; limit: number; remaining: number };
+  // Video clips Leo can still make today
+  videos?: { used: number; limit: number; remaining: number };
   resetsAt: string;
   monthly?: { spentUsd: number; budgetUsd: number };
 }

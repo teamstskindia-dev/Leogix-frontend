@@ -75,6 +75,14 @@ export interface ChatMessage {
   imageOptions?: { style?: string; aspectRatio?: string };
   // What is being made, e.g. "Creating a wide illustration…"
   imageLabel?: string;
+  // A video clip is being made (its file arrives in `attachments`); takes 30 seconds to a few minutes
+  generatingVideo?: boolean;
+  videoLabel?: string;
+  // When the clip was started, for the "0:42" timer
+  videoStartedAt?: number;
+  // Sent with "Create video": regenerating makes a video again (with the same shape)
+  videoRequest?: boolean;
+  videoOptions?: { aspectRatio?: string };
   // A harder question: show "Thinking" (with a timer) even if the model shares no thinking text
   thinking?: boolean;
   // A reply received in this session: shown with a typing effect (saved history appears at once)
