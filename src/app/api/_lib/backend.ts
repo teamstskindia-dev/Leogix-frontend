@@ -65,7 +65,7 @@ export function readBackendError(data: unknown, fallback: string): string {
 /** Error body for the browser. Quota errors keep their code/scope so the UI can react (e.g. ask a guest to log in). */
 export function errorResponse(status: number, data: unknown, fallbackError: string) {
   const d = (data ?? {}) as { code?: string; scope?: string; resetsAt?: string };
-  if (status === 429 && d.code === 'quota_exceeded') {
+  if (status === 429 && (d.code === 'quota_exceeded' || d.code === 'image_quota_exceeded' || d.code === 'video_quota_exceeded')) {
     return NextResponse.json(
       { error: readBackendError(data, fallbackError), code: d.code, scope: d.scope, resetsAt: d.resetsAt },
       { status },

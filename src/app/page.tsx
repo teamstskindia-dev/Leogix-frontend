@@ -45,7 +45,7 @@ function formatTime(date: Date | string = new Date()) {
   return new Date(date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-function generateSmartSidebarTitle(prompt: string): string {
+function generateSmartSidebarTitle(prompt: string): string { 
   const clean = prompt.trim();
   if (!clean) return 'New Chat';
 
@@ -87,6 +87,8 @@ interface ApiMessage {
   sources?: { title: string; url: string }[] | null;
   attachments?: Attachment[];
   createdAt: string;
+  // Leo is still making the video for this reply
+  videoPending?: boolean;
 }
 
 function errorMessage(id: string, text: string): Partial<ChatMessage> {
@@ -235,6 +237,7 @@ function LeogixApp() {
             tokenCount: m.tokens ?? undefined,
             sources: Array.isArray(m.sources) && m.sources.length ? m.sources : undefined,
             attachments: Array.isArray(m.attachments) && m.attachments.length ? m.attachments : undefined,
+            ...(m.videoPending ? { generatingVideo: true, videoStartedAt: Date.parse(m.createdAt) } : {}),
             timestamp: formatTime(m.createdAt),
             artifacts: m.role === 'assistant' ? extractArtifacts(m.content, m.id) : undefined,
           }));
@@ -289,8 +292,9 @@ function LeogixApp() {
     opts: {
       regenerate?: boolean;
       attachments?: Attachment[];
-      mode?: 'image';
+      mode?: 'image' | 'video';
       imageOptions?: { style?: string; aspectRatio?: string };
+      videoOptions?: { aspectRatio?: string };
     } = {}
   ) => {
     const text = content.trim();
@@ -354,6 +358,7 @@ function LeogixApp() {
       content: text,
       ...(files.length ? { attachments: files } : {}),
       ...(opts.mode === 'image' ? { imageRequest: true, imageOptions: opts.imageOptions } : {}),
+      ...(opts.mode === 'video' ? { videoRequest: true, videoOptions: opts.videoOptions } : {}),
       timestamp: formatTime(),
     };
     const assistantMsgId = `msg-${uuid()}`;
@@ -379,6 +384,8 @@ function LeogixApp() {
     let reasoning = '';
     let thinkingStartedAt: number | undefined;
     let answeringAttempt: number | undefined;
+    // A video keeps being made on the server even if this connection drops
+    let makingVideo = false;
     try {
       const res = await fetch('/api/chat/stream', {
         method: 'POST',
@@ -391,6 +398,7 @@ function LeogixApp() {
           regenerate,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           ...(opts.mode === 'image' ? { mode: 'image', imageOptions: opts.imageOptions } : {}),
+          ...(opts.mode === 'video' ? { mode: 'video', videoOptions: opts.videoOptions } : {}),
         }),
         signal: abortController.signal,
       });
@@ -403,7 +411,7 @@ function LeogixApp() {
         // Free user out of messages: show the plans, like ChatGPT
         if (res.status === 429 && data.code === 'quota_exceeded' && data.scope === 'free' && payments) setIsUpgradeOpen(true);
         // Pictures: guests are asked to log in; a free user out of today's images sees the plans
-        if (res.status === 429 && data.code === 'image_quota_exceeded') {
+        if (res.status === 429 && (data.code === 'image_quota_exceeded' || data.code === 'video_quota_exceeded')) {
           if (data.scope === 'guest') openAuthModal('login');
           else if (data.scope === 'free' && payments) setIsUpgradeOpen(true);
         }
@@ -420,10 +428,11 @@ function LeogixApp() {
         chunk?: string;
         title?: string;
         meta?: { attempt: number; notice?: string };
-        status?: 'searching' | 'generating_image' | 'thinking';
+        status?: 'searching' | 'generating_image' | 'generating_video' | 'thinking';
         label?: string;
         sources?: { title: string; url: string }[];
         images?: Attachment[];
+        videos?: Attachment[];
         reasoning?: string;
         error?: string;
         truncated?: boolean;
@@ -447,7 +456,15 @@ function LeogixApp() {
           thinkingStartedAt ??= Date.now();
           updateMessage(assistantMsgId, { thinking: true });
         }
+        if (event.status === 'generating_video') {
+          makingVideo = true;
+          updateMessage(assistantMsgId, { generatingVideo: true, videoStartedAt: startedAt, ...(event.label ? { videoLabel: event.label } : {}) });
+        }
         if (event.images) updateMessage(assistantMsgId, { attachments: event.images, generatingImage: false });
+        if (event.videos) {
+          makingVideo = false;
+          updateMessage(assistantMsgId, { attachments: event.videos, generatingVideo: false });
+        }
         if (event.sources) updateMessage(assistantMsgId, { sources: event.sources });
         if (event.reasoning) {
           thinkingStartedAt ??= Date.now();
@@ -459,7 +476,8 @@ function LeogixApp() {
           const thinkingMs =
             !accumulated && thinkingStartedAt ? Date.now() - thinkingStartedAt : undefined;
           accumulated += event.chunk;
-          updateMessage(assistantMsgId, { content: accumulated, searching: false, generatingImage: false, ...(thinkingMs ? { thinkingMs } : {}) });
+          makingVideo = false;
+          updateMessage(assistantMsgId, { content: accumulated, searching: false, generatingImage: false, generatingVideo: false, ...(thinkingMs ? { thinkingMs } : {}) });
         }
         if (event.error) streamError = event.error;
         if (event.truncated) truncated = true;
@@ -503,6 +521,8 @@ function LeogixApp() {
         return;
       }
       console.error('Chat error:', err);
+      // The clip is still being made and saved to this chat: keep showing progress (it is picked up when ready)
+      if (makingVideo && conversationId) return;
       updateMessage(
         assistantMsgId,
         accumulated
@@ -515,6 +535,17 @@ function LeogixApp() {
       void refreshUsage();
     }
   };
+
+  // A video still being made (chat reopened, or the stream dropped): check the chat until the clip is saved
+  const videoPending = !isLoading && !!activeSessionId && chatMessages.some((m) => m.generatingVideo);
+  useEffect(() => {
+    if (!videoPending || !activeSessionId) return;
+    const id = activeSessionId;
+    const timer = setInterval(() => {
+      void loadConversationMessages(id, { silent: true }).then(() => refreshUsage());
+    }, 10_000);
+    return () => clearInterval(timer);
+  }, [videoPending, activeSessionId, loadConversationMessages, refreshUsage]);
 
   // New chat is purely client-side until the first message is sent: no empty rows in the database
   const handleNewSession = () => {
@@ -597,6 +628,7 @@ function LeogixApp() {
         attachments: lastUser.attachments,
         // A picture asked for with "Create image" is created again, not answered in text
         ...(lastUser.imageRequest ? { mode: 'image' as const, imageOptions: lastUser.imageOptions } : {}),
+        ...(lastUser.videoRequest ? { mode: 'video' as const, videoOptions: lastUser.videoOptions } : {}),
       });
   };
 

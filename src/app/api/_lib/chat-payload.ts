@@ -24,6 +24,7 @@ export interface ChatRequestBody {
   timeZone?: unknown;
   mode?: unknown;
   imageOptions?: unknown;
+  videoOptions?: unknown;
 }
 
 export function buildChatPayload(body: ChatRequestBody) {
@@ -66,6 +67,12 @@ export function buildChatPayload(body: ChatRequestBody) {
     if (typeof o.style === 'string' && ['photo', 'text', 'illustration', 'logo'].includes(o.style)) options.style = o.style;
     if (typeof o.aspectRatio === 'string' && ['1:1', '16:9', '9:16', '4:3', '3:4'].includes(o.aspectRatio)) options.aspectRatio = o.aspectRatio;
     if (Object.keys(options).length) payload.imageOptions = options;
+  }
+  // "Create video" in the composer: the backend makes a short clip from this message
+  if (body.mode === 'video') {
+    payload.mode = 'video';
+    const o = (body.videoOptions ?? {}) as { aspectRatio?: unknown };
+    if (typeof o.aspectRatio === 'string' && ['16:9', '9:16', '1:1'].includes(o.aspectRatio)) payload.videoOptions = { aspectRatio: o.aspectRatio };
   }
   // e.g. "Asia/Kolkata", so date/time answers use the user's clock
   if (typeof body.timeZone === 'string' && body.timeZone.length <= 64) payload.timeZone = body.timeZone;
