@@ -149,7 +149,15 @@ const IMAGE_IDEAS = [
 type VideoShapeChoice = '' | '16:9' | '9:16' | '1:1';
 export interface VideoOptions {
   aspectRatio?: Exclude<VideoShapeChoice, ''>;
+  // Delivered as a looping GIF instead of a video
+  gif?: boolean;
 }
+type VideoFormat = 'video' | 'gif';
+const VIDEO_FORMAT_CHOICES: { value: VideoFormat; label: string }[] = [
+  { value: 'video', label: 'Video' },
+  { value: 'gif', label: 'GIF' },
+];
+const GIF_IDEAS = ['Happy Diwali diya with glowing sparkles', 'A cute cat waving hello, cartoon', 'Coffee cup with rising steam, loop'];
 const VIDEO_SHAPE_CHOICES: { value: VideoShapeChoice; label: string }[] = [
   { value: '', label: 'Auto' },
   { value: '16:9', label: 'Wide' },
@@ -343,6 +351,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   // "Create video" chosen in the + menu: the next message becomes a short clip
   const [videoMode, setVideoMode] = useState(false);
   const [videoShape, setVideoShape] = useState<VideoShapeChoice>('');
+  // "Create GIF" is the same panel with the GIF format
+  const [videoFormat, setVideoFormat] = useState<VideoFormat>('video');
+  const gifMode = videoMode && videoFormat === 'gif';
   const readyFiles = pendingFiles.filter((f) => f.status === 'ready' && f.attachment);
   const isUploading = pendingFiles.some((f) => f.status === 'uploading');
   // A failed file blocks sending, so the message never goes out silently without it
@@ -497,7 +508,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
             imageOptions: { ...(imageStyle ? { style: imageStyle } : {}), ...(imageShape ? { aspectRatio: imageShape } : {}) },
           }
         : {}),
-      ...(videoMode ? { mode: 'video' as const, videoOptions: videoShape ? { aspectRatio: videoShape } : {} } : {}),
+      ...(videoMode
+        ? { mode: 'video' as const, videoOptions: { ...(videoShape ? { aspectRatio: videoShape } : {}), ...(gifMode ? { gif: true } : {}) } }
+        : {}),
     });
     setImageMode(false);
     setVideoMode(false);
@@ -965,11 +978,11 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-500/10 py-1 pl-2.5 pr-1.5 text-xs font-medium text-orange-700 dark:text-orange-300">
                     <Clapperboard className="h-3.5 w-3.5" />
-                    Create video
+                    {gifMode ? 'Create GIF' : 'Create video'}
                     <button
                       type="button"
                       onClick={() => setVideoMode(false)}
-                      title="Cancel video mode"
+                      title={gifMode ? 'Cancel GIF mode' : 'Cancel video mode'}
                       className="rounded-full p-0.5 hover:bg-orange-500/20"
                     >
                       <X className="h-3 w-3" />
@@ -977,14 +990,17 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                   </span>
                   {usage?.videos && usage.videos.limit > 0 && (
                     <span className="text-[11px] text-gray-500 dark:text-zinc-400">
-                      {usage.videos.remaining} of {usage.videos.limit} video{usage.videos.limit === 1 ? '' : 's'} left today · about {usage.tier === 'pro' ? '5–10' : '5'} seconds
+                      {/* A GIF is made from a short clip, so it uses the same daily allowance */}
+                      {usage.videos.remaining} of {usage.videos.limit} video{usage.videos.limit === 1 ? '' : 's'}/GIF{usage.videos.limit === 1 ? '' : 's'} left today ·{' '}
+                      {gifMode ? 'about 4 seconds, loops' : `about ${usage.tier === 'pro' ? '5–10' : '5'} seconds`}
                     </span>
                   )}
                 </div>
+                <ChoiceRow label="Format" options={VIDEO_FORMAT_CHOICES} value={videoFormat} onChange={setVideoFormat} />
                 <ChoiceRow label="Shape" options={VIDEO_SHAPE_CHOICES} value={videoShape} onChange={setVideoShape} />
                 {!inputText.trim() && !pendingFiles.length && (
                   <div className="flex flex-wrap gap-1.5">
-                    {VIDEO_IDEAS.map((idea) => (
+                    {(gifMode ? GIF_IDEAS : VIDEO_IDEAS).map((idea) => (
                       <button
                         key={idea}
                         type="button"
@@ -1062,6 +1078,13 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                 }}
                 onCreateVideo={() => {
                   setImageMode(false);
+                  setVideoFormat('video');
+                  setVideoMode(true);
+                  textareaRef.current?.focus();
+                }}
+                onCreateGif={() => {
+                  setImageMode(false);
+                  setVideoFormat('gif');
                   setVideoMode(true);
                   textareaRef.current?.focus();
                 }}
@@ -1076,7 +1099,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                   videoMode
                     ? pendingFiles.length
                       ? 'Describe how the photo should move…'
-                      : 'Describe the video you want…'
+                      : gifMode
+                        ? 'Describe the GIF you want…'
+                        : 'Describe the video you want…'
                     : imageMode
                     ? pendingFiles.length
                       ? 'Describe how to change the picture…'

@@ -82,7 +82,7 @@ export interface ChatMessage {
   videoStartedAt?: number;
   // Sent with "Create video": regenerating makes a video again (with the same shape)
   videoRequest?: boolean;
-  videoOptions?: { aspectRatio?: string };
+  videoOptions?: { aspectRatio?: string; gif?: boolean };
   // A harder question: show "Thinking" (with a timer) even if the model shares no thinking text
   thinking?: boolean;
   // A reply received in this session: shown with a typing effect (saved history appears at once)
