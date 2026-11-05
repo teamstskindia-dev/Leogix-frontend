@@ -3,56 +3,54 @@
 import React, { useState, useEffect } from 'react';
 import {
   Search,
-  MessageSquare,
-  Code2,
   Plus,
   Settings,
   Columns,
   Sun,
   Moon,
+  PanelLeft,
 } from 'lucide-react';
-import { AppMode } from '@/types';
 import { useShortcut } from '@/hooks/useShortcut';
 
 interface CommandPaletteProps {
   isOpen: boolean;
   onClose: () => void;
-  onSelectMode: (mode: AppMode) => void;
   onNewSession: () => void;
   onToggleArtifactPanel: () => void;
+  onToggleSidebar: () => void;
   onOpenSettings: () => void;
   theme?: 'light' | 'dark';
   onToggleTheme?: () => void;
 }
 
-export const CommandPalette: React.FC<CommandPaletteProps> = ({
-  isOpen,
+export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
+  // Mounted only while open, so the search and the highlighted row start fresh every time
+  if (!props.isOpen) return null;
+  return <PaletteDialog {...props} />;
+};
+
+const PaletteDialog: React.FC<CommandPaletteProps> = ({
   onClose,
-  onSelectMode,
   onNewSession,
   onToggleArtifactPanel,
+  onToggleSidebar,
   onOpenSettings,
   theme,
   onToggleTheme,
 }) => {
   const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState(0);
   const newChatKeys = useShortcut('Shift', 'O');
+  const sidebarKeys = useShortcut('B');
+  const canvasKeys = useShortcut('\\');
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-        e.preventDefault();
-        onClose();
-      }
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
+      if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
+  }, [onClose]);
 
   const actions = [
     {
@@ -61,68 +59,65 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       subtitle: 'Start a fresh conversation',
       icon: Plus,
       shortcut: newChatKeys,
-      run: () => {
-        onNewSession();
-        onClose();
-      },
+      run: onNewSession,
     },
     {
       id: 'toggle-theme',
       title: theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode',
       subtitle: 'Toggle interface color theme',
       icon: theme === 'dark' ? Sun : Moon,
-      run: () => {
-        onToggleTheme?.();
-        onClose();
-      },
+      run: () => onToggleTheme?.(),
     },
     {
-      id: 'mode-chat',
-      title: 'Switch to Chat',
-      subtitle: 'Conversational reasoning and writing',
-      icon: MessageSquare,
-      run: () => {
-        onSelectMode('chat');
-        onClose();
-      },
-    },
-    {
-      id: 'mode-code',
-      title: 'Switch to Code & Canvas',
-      subtitle: 'Interactive code canvas and workspace',
-      icon: Code2,
-      run: () => {
-        onSelectMode?.('code');
-        onClose();
-      },
+      id: 'toggle-sidebar',
+      title: 'Toggle Sidebar',
+      subtitle: 'Show or hide your chats',
+      icon: PanelLeft,
+      shortcut: sidebarKeys,
+      run: onToggleSidebar,
     },
     {
       id: 'toggle-canvas',
-      title: 'Toggle Artifacts Canvas',
-      subtitle: 'Show or hide side-by-side code canvas',
+      title: 'Toggle Canvas',
+      subtitle: 'Show or hide long code and documents from this chat',
       icon: Columns,
-      shortcut: '⌘\\',
-      run: () => {
-        onToggleArtifactPanel();
-        onClose();
-      },
+      shortcut: canvasKeys,
+      run: onToggleArtifactPanel,
     },
     {
       id: 'open-settings',
       title: 'Settings',
-      subtitle: 'Manage theme, models, and preferences',
+      subtitle: 'Theme, account, usage and memory',
       icon: Settings,
-      run: () => {
-        onOpenSettings();
-        onClose();
-      },
+      run: onOpenSettings,
     },
   ];
 
-  const filteredActions = actions.filter((a) =>
-    a.title.toLowerCase().includes(query.toLowerCase()) ||
-    a.subtitle.toLowerCase().includes(query.toLowerCase())
+  const q = query.toLowerCase();
+  const filteredActions = actions.filter(
+    (a) => a.title.toLowerCase().includes(q) || a.subtitle.toLowerCase().includes(q),
   );
+  const active = Math.min(selected, Math.max(0, filteredActions.length - 1));
+
+  const runAction = (action: (typeof actions)[number]) => {
+    action.run();
+    onClose();
+  };
+
+  // ↑ ↓ move through the list, Enter runs the highlighted command
+  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!filteredActions.length) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setSelected((active + 1) % filteredActions.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setSelected((active - 1 + filteredActions.length) % filteredActions.length);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      runAction(filteredActions[active]);
+    }
+  };
 
   return (
     <div
@@ -130,6 +125,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Command palette"
         className="w-full max-w-xl bg-white dark:bg-[#1e1e22] border border-gray-200 dark:border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col transition-colors"
         onClick={(e) => e.stopPropagation()}
       >
@@ -140,8 +138,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             autoFocus
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setSelected(0);
+            }}
+            onKeyDown={handleInputKeyDown}
             placeholder="Type a command or search..."
+            aria-label="Search commands"
             className="w-full bg-transparent text-sm text-gray-900 dark:text-zinc-100 placeholder-gray-400 dark:placeholder-zinc-500 focus:outline-hidden"
           />
           <kbd className="text-[10px] font-mono text-gray-400 dark:text-zinc-500 bg-gray-100 dark:bg-zinc-800 px-2 py-0.5 rounded border border-gray-200 dark:border-zinc-700">
@@ -150,18 +153,28 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         </div>
 
         {/* Command List */}
-        <div className="max-h-96 overflow-y-auto p-2 space-y-1">
+        <div className="max-h-96 overflow-y-auto p-2 space-y-1" role="listbox" aria-label="Commands">
           {filteredActions.length > 0 ? (
-            filteredActions.map((action) => {
+            filteredActions.map((action, i) => {
               const Icon = action.icon;
+              const isActive = i === active;
               return (
                 <button
                   key={action.id}
-                  onClick={action.run}
-                  className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left hover:bg-gray-100 dark:hover:bg-zinc-800/70 group transition-colors"
+                  role="option"
+                  aria-selected={isActive}
+                  onClick={() => runAction(action)}
+                  onMouseMove={() => setSelected(i)}
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left group transition-colors ${
+                    isActive ? 'bg-gray-100 dark:bg-zinc-800/70' : ''
+                  }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-7 h-7 rounded-lg bg-gray-100 dark:bg-zinc-800 flex items-center justify-center text-gray-500 dark:text-zinc-400 group-hover:text-orange-600 dark:group-hover:text-orange-400 transition-colors shrink-0">
+                    <div
+                      className={`w-7 h-7 rounded-lg bg-gray-100 dark:bg-zinc-800 flex items-center justify-center transition-colors shrink-0 ${
+                        isActive ? 'text-orange-600 dark:text-orange-400' : 'text-gray-500 dark:text-zinc-400'
+                      }`}
+                    >
                       <Icon className="w-3.5 h-3.5" />
                     </div>
                     <div className="truncate">
@@ -171,7 +184,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   </div>
 
                   {action.shortcut && (
-                    <kbd className="text-[10px] font-mono text-gray-400 dark:text-zinc-500 bg-gray-100 dark:bg-zinc-800/80 px-1.5 py-0.5 rounded border border-gray-200 dark:border-zinc-700">
+                    <kbd className="hidden sm:inline text-[10px] font-mono text-gray-400 dark:text-zinc-500 bg-gray-100 dark:bg-zinc-800/80 px-1.5 py-0.5 rounded border border-gray-200 dark:border-zinc-700">
                       {action.shortcut}
                     </kbd>
                   )}
@@ -186,15 +199,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         </div>
 
         {/* Footer shortcuts */}
-        <div className="px-4 py-2.5 border-t border-gray-200 dark:border-zinc-800 bg-gray-50/50 dark:bg-zinc-900/40 flex items-center justify-between text-[11px] text-gray-400 dark:text-zinc-500">
+        <div className="hidden sm:flex px-4 py-2.5 border-t border-gray-200 dark:border-zinc-800 bg-gray-50/50 dark:bg-zinc-900/40 items-center justify-between text-[11px] text-gray-400 dark:text-zinc-500">
           <div className="flex items-center gap-3">
             <span>↑↓ to navigate</span>
             <span>↵ to select</span>
           </div>
-          <span>Ask Leo Studio</span>
+          <span>Ask Leo</span>
         </div>
       </div>
     </div>
   );
 };
-

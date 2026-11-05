@@ -72,6 +72,7 @@ function generateSmartSidebarTitle(prompt: string): string {
 
 interface ApiConversation {
   id: string;
+  
   title: string;
   pinnedAt?: string | null;
   updatedAt: string;
@@ -243,8 +244,8 @@ function LeogixApp() {
         conversationCacheRef.current.set(conversationId, loaded);
         setChatMessages(loaded);
       } catch (err) {
+    
         console.error('Error loading conversation messages:', err);
-        // A background refresh of a cached chat fails quietly; the cached copy stays on screen
         if (requestId === loadRequestRef.current && !opts.silent) {
           setChatMessages([
             {
@@ -636,6 +637,11 @@ function LeogixApp() {
     handleNewSession();
     closeMobileSidebar();
   });
+  // Phones (or a narrow window): the sidebar is a drawer, so the shortcut opens / closes it
+  const onSidebarShortcut = useEffectEvent(() => {
+    if (isMobile) setIsMobileSidebarOpen((prev) => !prev);
+    else setIsSidebarCollapsed((prev) => !prev);
+  });
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -648,7 +654,7 @@ function LeogixApp() {
         setIsCommandPaletteOpen((prev) => !prev);
       } else if (e.key === 'b') {
         e.preventDefault();
-        setIsSidebarCollapsed((prev) => !prev);
+        onSidebarShortcut();
       } else if (e.key === '\\') {
         e.preventDefault();
         setIsArtifactPanelOpen((prev) => !prev);
@@ -663,6 +669,9 @@ function LeogixApp() {
   useEffect(() => {
     void refreshUsage();
   }, [refreshUsage]);
+
+  // Code or documents in this chat that the canvas can open
+  const hasCanvasItems = chatMessages.some((m) => m.artifacts?.length);
 
   // Abort any in-flight stream when the page unmounts
   useEffect(() => stopStreaming, [stopStreaming]);
@@ -719,7 +728,8 @@ function LeogixApp() {
           currentMode={currentMode}
           isArtifactPanelOpen={isArtifactPanelOpen}
           onToggleArtifactPanel={() => setIsArtifactPanelOpen(!isArtifactPanelOpen)}
-          hasArtifacts={!!activeArtifact}
+          hasArtifacts={hasCanvasItems}
+          chatTitle={sessions.find((s) => s.id === activeSessionId)?.title}
           onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
           onOpenSettings={() => setIsSettingsOpen(true)}
           theme={theme}
@@ -757,9 +767,11 @@ function LeogixApp() {
       <CommandPalette
         isOpen={isCommandPaletteOpen}
         onClose={() => setIsCommandPaletteOpen(false)}
-        onSelectMode={(mode) => setCurrentMode(mode)}
         onNewSession={handleNewSession}
         onToggleArtifactPanel={() => setIsArtifactPanelOpen(!isArtifactPanelOpen)}
+        onToggleSidebar={() =>
+          isMobile ? setIsMobileSidebarOpen((prev) => !prev) : setIsSidebarCollapsed((prev) => !prev)
+        }
         onOpenSettings={() => setIsSettingsOpen(true)}
         theme={theme}
         onToggleTheme={toggleTheme}

@@ -70,8 +70,9 @@ export function buildChatPayload(body: ChatRequestBody) {
   }
   // "Create video" in the composer: the backend makes a short clip from this message
   if (body.mode === 'video') {
-    payload.mode = 'video';
-    const o = (body.videoOptions ?? {}) as { aspectRatio?: unknown };
+    const o = (body.videoOptions ?? {}) as { aspectRatio?: unknown; gif?: unknown };
+    // "Create GIF" is the video panel with the GIF format: a looping GIF made from a short clip
+    payload.mode = o.gif === true ? 'gif' : 'video';
     if (typeof o.aspectRatio === 'string' && ['16:9', '9:16', '1:1'].includes(o.aspectRatio)) payload.videoOptions = { aspectRatio: o.aspectRatio };
   }
   // e.g. "Asia/Kolkata", so date/time answers use the user's clock

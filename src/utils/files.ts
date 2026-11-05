@@ -132,6 +132,8 @@ const stripInline = (s: string) => s.replace(/\*\*(.+?)\*\*/g, '$1').replace(/__
 /** Numbers stay numbers in Excel: "1,250.50" → 1250.5, "45%" → 0.45. Text stays text. */
 function cellValue(raw: string): string | number {
   const t = raw.trim();
+  // Over 15 digits (card, account, IMEI numbers) Excel would round them: they stay text
+  if (t.replace(/\D/g, '').length > 15) return t;
   if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$|^-?\d+(\.\d+)?$/.test(t) && !/^0\d/.test(t)) return Number(t.replace(/,/g, ''));
   if (/^-?\d+(\.\d+)?%$/.test(t)) return Number(t.slice(0, -1)) / 100;
   return t;
@@ -198,9 +200,15 @@ async function buildXlsx(title: string, body: string): Promise<Blob> {
   return new Blob([await wb.xlsx.writeBuffer()], { type: FILE_TYPES.xlsx.mime });
 }
 
+/** One CSV field, quoted when it holds a comma, quote or line break. */
+const csvField = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+
 function buildCsv(body: string): Blob {
+  // Written from the parsed rows, so a Markdown table or "## Sheet:" lines become real CSV too
+  const rows = parseSheets(body).flatMap((s) => s.rows);
+  const text = rows.length ? rows.map((r) => r.map(csvField).join(',')).join('\r\n') : body.trim();
   // BOM: Excel opens the file as UTF-8 (₹, Hindi, accents stay right)
-  return new Blob(['﻿' + body.trim() + '\n'], { type: FILE_TYPES.csv.mime });
+  return new Blob(['﻿' + text + '\r\n'], { type: FILE_TYPES.csv.mime });
 }
 
 /** jsPDF's built-in fonts only cover Latin-1, so a few common symbols are spelled out. */

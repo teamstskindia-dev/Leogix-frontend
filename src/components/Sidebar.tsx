@@ -83,6 +83,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // 2+ characters: search titles and everything said in the user's chats on the server
   const search = useChatSearch(searchQuery, searchDays, !!user);
 
+  // Phones: Escape closes the open drawer
+  const drawerOpen = isMobile && mobileOpen;
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onCloseMobile?.();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [drawerOpen, onCloseMobile]);
+
   const filteredSessions = sessions.filter((s) =>
     s.title.toLowerCase().includes(searchQuery.toLowerCase())
   );
@@ -133,14 +142,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <span className="text-sm font-bold text-gray-900 dark:text-zinc-100 tracking-tight">Ask Leo</span>
             </div>
 
-            {/* Collapse toggle (closes the drawer on phones) */}
-            {/* <button
-              onClick={() => (isMobile ? onCloseMobile?.() : onToggleCollapse())}
-              title={isMobile ? 'Close sidebar' : 'Collapse sidebar'}
-              className="p-1.5 text-gray-400 hover:text-gray-700 dark:text-zinc-500 dark:hover:text-zinc-200 hover:bg-gray-200/60 dark:hover:bg-zinc-800/60 rounded-lg transition-colors shrink-0"
-            >
-              <PanelLeftClose className="w-4 h-4" />
-            </button> */}
+            {/* Phones: close the drawer (on desktop the header button collapses the sidebar) */}
+            {isMobile && (
+              <button
+                onClick={onCloseMobile}
+                title="Close sidebar"
+                aria-label="Close sidebar"
+                className="p-2 text-gray-500 hover:text-gray-800 dark:text-zinc-400 dark:hover:text-zinc-200 hover:bg-gray-200/60 dark:hover:bg-zinc-800/60 rounded-lg transition-colors shrink-0"
+              >
+                <PanelLeftClose className="w-5 h-5" />
+              </button>
+            )}
           </div>
         )}
       </div>
