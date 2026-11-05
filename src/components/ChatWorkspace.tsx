@@ -6,6 +6,7 @@ import {
   Check,
   RotateCcw,
   Square,
+  ArrowDown,
   ArrowUp,
   Lightbulb,
   Mic,
@@ -23,6 +24,8 @@ import {
   WandSparkles,
   Clapperboard,
   Film,
+  ThumbsUp,
+  ThumbsDown,
 } from 'lucide-react';
 import { AttachMenu } from './AttachMenu';
 import { Attachment, ChatMessage, CodeArtifact } from '@/types';
@@ -149,7 +152,15 @@ const IMAGE_IDEAS = [
 type VideoShapeChoice = '' | '16:9' | '9:16' | '1:1';
 export interface VideoOptions {
   aspectRatio?: Exclude<VideoShapeChoice, ''>;
+  // Delivered as a looping GIF instead of a video
+  gif?: boolean;
 }
+type VideoFormat = 'video' | 'gif';
+const VIDEO_FORMAT_CHOICES: { value: VideoFormat; label: string }[] = [
+  { value: 'video', label: 'Video' },
+  { value: 'gif', label: 'GIF' },
+];
+const GIF_IDEAS = ['Happy Diwali diya with glowing sparkles', 'A cute cat waving hello, cartoon', 'Coffee cup with rising steam, loop'];
 const VIDEO_SHAPE_CHOICES: { value: VideoShapeChoice; label: string }[] = [
   { value: '', label: 'Auto' },
   { value: '16:9', label: 'Wide' },
@@ -281,6 +292,8 @@ interface ChatWorkspaceProps {
   // Logged-in users can attach files; guests are asked to log in
   canAttach?: boolean;
   onRegenerate?: () => void;
+  // Thumbs up / down on a reply; null takes it back
+  onFeedback?: (message: ChatMessage, rating: 'up' | 'down' | null) => void;
   onStop?: () => void;
   usage?: Usage | null;
   onLogin?: () => void;
@@ -299,6 +312,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   onSendMessage,
   canAttach = false,
   onRegenerate,
+  onFeedback,
   onStop,
   usage,
   onLogin,
@@ -330,6 +344,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
     else if (!voice.isTranscribing) void voice.start();
   };
   const hasMessages = messages.length > 0;
+  const allArtifacts = messages.flatMap((m) => m.artifacts || []);
 
   // Attached files: uploaded as soon as they are picked, sent with the next message
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
@@ -343,6 +358,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   // "Create video" chosen in the + menu: the next message becomes a short clip
   const [videoMode, setVideoMode] = useState(false);
   const [videoShape, setVideoShape] = useState<VideoShapeChoice>('');
+  // "Create GIF" is the same panel with the GIF format
+  const [videoFormat, setVideoFormat] = useState<VideoFormat>('video');
+  const gifMode = videoMode && videoFormat === 'gif';
   const readyFiles = pendingFiles.filter((f) => f.status === 'ready' && f.attachment);
   const isUploading = pendingFiles.some((f) => f.status === 'uploading');
   // A failed file blocks sending, so the message never goes out silently without it
@@ -452,10 +470,24 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
     textareaRef.current?.focus();
   };
 
-  // Auto-scroll when a new message is added
-  useEffect(() => {
+  // Scrolled up to read: a button brings the latest message back
+  const [showJump, setShowJump] = useState(false);
+  const jumpToLatest = () => {
     pinnedToBottomRef.current = true;
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    setShowJump(false);
+    // Instant: a smooth scroll through a long chat is cut short when pictures above finish loading
+    const el = scrollerRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  };
+
+  // Auto-scroll when a new message is added. A whole chat opening at once jumps straight to the
+  // end, like ChatGPT, instead of scrolling through every message.
+  const shownCountRef = useRef(0);
+  useEffect(() => {
+    const added = messages.length - shownCountRef.current;
+    shownCountRef.current = messages.length;
+    pinnedToBottomRef.current = true;
+    messagesEndRef.current?.scrollIntoView({ behavior: added > 2 ? 'auto' : 'smooth' });
   }, [messages.length]);
 
   // While a reply types itself out, follow it, unless the user scrolled up to read
@@ -497,7 +529,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
             imageOptions: { ...(imageStyle ? { style: imageStyle } : {}), ...(imageShape ? { aspectRatio: imageShape } : {}) },
           }
         : {}),
-      ...(videoMode ? { mode: 'video' as const, videoOptions: videoShape ? { aspectRatio: videoShape } : {} } : {}),
+      ...(videoMode
+        ? { mode: 'video' as const, videoOptions: { ...(videoShape ? { aspectRatio: videoShape } : {}), ...(gifMode ? { gif: true } : {}) } }
+        : {}),
     });
     setImageMode(false);
     setVideoMode(false);
@@ -580,7 +614,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
           ref={scrollerRef}
           onScroll={(e) => {
             const el = e.currentTarget;
-            pinnedToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+            const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+            pinnedToBottomRef.current = fromBottom < 120;
+            setShowJump(hasMessages && fromBottom > 400);
           }}
           className="flex-1 overflow-y-auto px-3 sm:px-4 md:px-8 py-4 sm:py-6"
         >
@@ -651,11 +687,11 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                 return (
                   <div
                     key={message.id}
-                    className={`flex gap-3.5 ${isUser ? 'justify-end' : 'justify-start'}`}
+                    className={`group/msg flex gap-3.5 ${isUser ? 'justify-end' : 'justify-start'}`}
                   >
                     {/* Assistant Icon */}
                     {!isUser && (
-                      <div className="w-7 h-7 rounded-xl bg-white dark:bg-zinc-800 border border-gray-200/80 dark:border-zinc-700/80 p-1 flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
+                      <div className="hidden sm:flex w-7 h-7 rounded-xl bg-white dark:bg-zinc-800 border border-gray-200/80 dark:border-zinc-700/80 p-1 items-center justify-center shrink-0 mt-0.5 shadow-xs">
                         <img src="/logo-chart-transparent.png" alt="Ask Leo" className="w-full h-full object-contain" />
                       </div>
                     )}
@@ -723,6 +759,34 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                             </span>
                           </button>
 
+                          {/* Thumbs up / down, like ChatGPT (saved replies only; clicking again takes it back) */}
+                          {onFeedback && !message.isError && (message.savedId || !message.id.startsWith('msg-')) && (
+                            <>
+                              <span>·</span>
+                              {(['up', 'down'] as const).map((rating) => {
+                                const Icon = rating === 'up' ? ThumbsUp : ThumbsDown;
+                                const chosen = message.feedback === rating;
+                                const label = rating === 'up' ? 'Good response' : 'Bad response';
+                                return (
+                                  <button
+                                    key={rating}
+                                    onClick={() => onFeedback(message, chosen ? null : rating)}
+                                    title={label}
+                                    aria-label={label}
+                                    aria-pressed={chosen}
+                                    className={`p-1 rounded-md transition-colors ${
+                                      chosen
+                                        ? 'text-gray-900 dark:text-zinc-100'
+                                        : 'hover:text-gray-900 dark:hover:text-zinc-100'
+                                    }`}
+                                  >
+                                    <Icon className={`w-3.5 h-3.5 ${chosen ? 'fill-current' : ''}`} />
+                                  </button>
+                                );
+                              })}
+                            </>
+                          )}
+
                           {/* Regenerate only makes sense for the latest answer */}
                           {onRegenerate && index === messages.length - 1 && (
                             <>
@@ -754,9 +818,23 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                         </div>
                       )}
 
-                      {/* User message timestamp */}
+                      {/* User message: copy (on hover, like ChatGPT) and timestamp */}
                       {isUser && (
-                        <div className="text-[10px] text-gray-400 dark:text-zinc-500 mt-1 mr-1">
+                        <div className="flex items-center gap-1 mt-1 mr-1 text-[10px] text-gray-400 dark:text-zinc-500">
+                          {message.content && (
+                            <button
+                              onClick={() => handleCopyMessage(message.id, message.content)}
+                              title="Copy message"
+                              aria-label="Copy message"
+                              className="p-1 rounded-md hover:text-gray-900 dark:hover:text-zinc-100 transition-opacity md:opacity-0 md:group-hover/msg:opacity-100 focus-visible:opacity-100"
+                            >
+                              {copiedMsgId === message.id ? (
+                                <Check className="w-3.5 h-3.5 text-orange-500" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          )}
                           {message.timestamp}
                         </div>
                       )}
@@ -773,7 +851,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                 !messages[messages.length - 1]?.reasoning &&
                 !messages[messages.length - 1]?.thinking && (
                   <div className="flex gap-3.5 justify-start animate-in fade-in duration-200">
-                    <div className="w-7 h-7 rounded-xl bg-white dark:bg-zinc-800 border border-gray-200/80 dark:border-zinc-700/80 p-1 flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
+                    <div className="hidden sm:flex w-7 h-7 rounded-xl bg-white dark:bg-zinc-800 border border-gray-200/80 dark:border-zinc-700/80 p-1 items-center justify-center shrink-0 mt-0.5 shadow-xs">
                       <img src="/logo-chart-transparent.png" alt="Ask Leo" className="w-full h-full object-contain" />
                     </div>
                     {messages[messages.length - 1]?.generatingVideo ? (
@@ -820,7 +898,18 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
         </div>
 
         {/* Clean, Floating ChatGPT & Claude style Prompt Input Bar */}
-        <div className="px-3 sm:px-4 md:px-8 pb-[max(1rem,env(safe-area-inset-bottom))] pt-1 bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-md shrink-0">
+        <div className="relative px-3 sm:px-4 md:px-8 pb-[max(1rem,env(safe-area-inset-bottom))] pt-1 bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-md shrink-0">
+          {showJump && (
+            <button
+              type="button"
+              onClick={jumpToLatest}
+              title="Scroll to latest message"
+              aria-label="Scroll to latest message"
+              className="absolute -top-12 left-1/2 -translate-x-1/2 z-10 w-9 h-9 rounded-full flex items-center justify-center bg-white dark:bg-zinc-800 border border-gray-200 dark:border-zinc-700 text-gray-700 dark:text-zinc-200 shadow-md hover:bg-gray-50 dark:hover:bg-zinc-700 transition-colors animate-in fade-in duration-150"
+            >
+              <ArrowDown className="w-4 h-4" />
+            </button>
+          )}
           <div className="max-w-3xl mx-auto">
             {/* Input Container (Claude / ChatGPT style rounded pill container) */}
             {/* Enhance prompt: compare "Your prompt" with the improved one, then choose */}
@@ -921,7 +1010,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                     type="button"
                     onClick={() => setImageMode(false)}
                     title="Cancel image mode"
-                    className="rounded-full p-0.5 hover:bg-orange-500/20"
+                    className="-my-0.5 rounded-full p-1 hover:bg-orange-500/20"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -965,26 +1054,29 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-500/10 py-1 pl-2.5 pr-1.5 text-xs font-medium text-orange-700 dark:text-orange-300">
                     <Clapperboard className="h-3.5 w-3.5" />
-                    Create video
+                    {gifMode ? 'Create GIF' : 'Create video'}
                     <button
                       type="button"
                       onClick={() => setVideoMode(false)}
-                      title="Cancel video mode"
-                      className="rounded-full p-0.5 hover:bg-orange-500/20"
+                      title={gifMode ? 'Cancel GIF mode' : 'Cancel video mode'}
+                      className="-my-0.5 rounded-full p-1 hover:bg-orange-500/20"
                     >
                       <X className="h-3 w-3" />
                     </button>
                   </span>
                   {usage?.videos && usage.videos.limit > 0 && (
                     <span className="text-[11px] text-gray-500 dark:text-zinc-400">
-                      {usage.videos.remaining} of {usage.videos.limit} video{usage.videos.limit === 1 ? '' : 's'} left today · about {usage.tier === 'pro' ? '5–10' : '5'} seconds
+                      {/* A GIF is made from a short clip, so it uses the same daily allowance */}
+                      {usage.videos.remaining} of {usage.videos.limit} video{usage.videos.limit === 1 ? '' : 's'}/GIF{usage.videos.limit === 1 ? '' : 's'} left today ·{' '}
+                      {gifMode ? 'about 4 seconds, loops' : `about ${usage.tier === 'pro' ? '5–10' : '5'} seconds`}
                     </span>
                   )}
                 </div>
+                <ChoiceRow label="Format" options={VIDEO_FORMAT_CHOICES} value={videoFormat} onChange={setVideoFormat} />
                 <ChoiceRow label="Shape" options={VIDEO_SHAPE_CHOICES} value={videoShape} onChange={setVideoShape} />
                 {!inputText.trim() && !pendingFiles.length && (
                   <div className="flex flex-wrap gap-1.5">
-                    {VIDEO_IDEAS.map((idea) => (
+                    {(gifMode ? GIF_IDEAS : VIDEO_IDEAS).map((idea) => (
                       <button
                         key={idea}
                         type="button"
@@ -1062,6 +1154,13 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                 }}
                 onCreateVideo={() => {
                   setImageMode(false);
+                  setVideoFormat('video');
+                  setVideoMode(true);
+                  textareaRef.current?.focus();
+                }}
+                onCreateGif={() => {
+                  setImageMode(false);
+                  setVideoFormat('gif');
                   setVideoMode(true);
                   textareaRef.current?.focus();
                 }}
@@ -1076,7 +1175,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                   videoMode
                     ? pendingFiles.length
                       ? 'Describe how the photo should move…'
-                      : 'Describe the video you want…'
+                      : gifMode
+                        ? 'Describe the GIF you want…'
+                        : 'Describe the video you want…'
                     : imageMode
                     ? pendingFiles.length
                       ? 'Describe how to change the picture…'
@@ -1207,8 +1308,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
       {isArtifactPanelOpen && (
         <div className="fixed inset-0 z-40 bg-white dark:bg-[#141417] lg:static lg:z-auto lg:block lg:w-2/5 xl:w-5/12 h-dvh lg:h-full lg:border-l border-gray-200/80 dark:border-zinc-800/80 animate-in fade-in slide-in-from-right duration-200">
           <ArtifactPanel
-            artifact={activeArtifact}
-            allArtifacts={messages.flatMap((m) => m.artifacts || [])}
+            // Opened from the header with nothing picked yet: show the latest item
+            artifact={activeArtifact ?? allArtifacts[allArtifacts.length - 1] ?? null}
+            allArtifacts={allArtifacts}
             onSelectArtifact={onSelectArtifact}
             onClose={onToggleArtifactPanel}
           />

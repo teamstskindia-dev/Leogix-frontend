@@ -26,6 +26,7 @@ interface HeaderBarProps {
   isSidebarCollapsed?: boolean;
   onToggleSidebar?: () => void;
   onNewSession?: () => void;
+  chatTitle?: string;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
@@ -39,6 +40,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   isSidebarCollapsed,
   onToggleSidebar,
   onNewSession,
+  chatTitle,
 }) => {
   const { user, isLoading: isAuthLoading, openAuthModal } = useAuth();
   const newChatKeys = useShortcut('Shift', 'O');
@@ -52,7 +54,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           <button
             onClick={onToggleSidebar}
             title={`${isSidebarCollapsed ? 'Open' : 'Collapse'} sidebar (${sidebarKeys})`}
-            className="p-1.5 rounded-lg text-gray-500 hover:text-gray-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800/70 transition-colors"
+            className="p-2 rounded-lg text-gray-500 hover:text-gray-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800/70 transition-colors"
           >
             {isSidebarCollapsed ? (
               <PanelLeft className="w-4 h-4" />
@@ -67,7 +69,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           <button
             onClick={onNewSession}
             title={`New Chat (${newChatKeys})`}
-            className="p-1.5 rounded-lg text-gray-500 hover:text-gray-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800/70 transition-colors"
+            className="p-2 rounded-lg text-gray-500 hover:text-gray-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800/70 transition-colors"
           >
             <Plus className="w-4 h-4" />
           </button>
@@ -80,7 +82,16 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               <img src="/logo-chart-transparent.png" alt="" className="w-full h-full object-contain" />
             </div>
           )}
-          <span className="font-semibold text-base tracking-tight text-gray-900 dark:text-zinc-50 truncate">Ask Leo</span>
+          <span className="font-semibold text-base tracking-tight text-gray-900 dark:text-zinc-50 truncate shrink-0">Ask Leo</span>
+          {/* The open chat's name, like Claude (wider screens only, phones keep the header short) */}
+          {chatTitle && (
+            <>
+              <span className="hidden md:inline text-gray-300 dark:text-zinc-600">/</span>
+              <span className="hidden md:inline text-sm text-gray-600 dark:text-zinc-400 truncate" title={chatTitle}>
+                {chatTitle}
+              </span>
+            </>
+          )}
         </div>
       </div>
 
@@ -91,8 +102,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           <button
             onClick={onToggleArtifactPanel}
             title={isArtifactPanelOpen ? 'Hide Artifacts Canvas' : 'Show Artifacts Canvas'}
-            // Phones: only shown once there is something to open in the canvas
-            className={`${hasArtifacts || isArtifactPanelOpen ? 'flex' : 'hidden sm:flex'} items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-all ${
+            // Only shown once the chat has something to open in the canvas (an empty canvas helps nobody)
+            className={`${hasArtifacts || isArtifactPanelOpen ? 'flex' : 'hidden'} items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-all ${
               isArtifactPanelOpen
                 ? 'bg-orange-500/10 text-orange-600 dark:text-orange-400 border border-orange-500/20 font-semibold'
                 : 'text-gray-600 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800/70 border border-transparent'

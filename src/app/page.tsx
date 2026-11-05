@@ -72,6 +72,7 @@ function generateSmartSidebarTitle(prompt: string): string {
 
 interface ApiConversation {
   id: string;
+  
   title: string;
   pinnedAt?: string | null;
   updatedAt: string;
@@ -88,6 +89,7 @@ interface ApiMessage {
   createdAt: string;
   // Leo is still making the video for this reply
   videoPending?: boolean;
+  feedback?: 'up' | 'down';
 }
 
 function errorMessage(id: string, text: string): Partial<ChatMessage> {
@@ -237,14 +239,15 @@ function LeogixApp() {
             sources: Array.isArray(m.sources) && m.sources.length ? m.sources : undefined,
             attachments: Array.isArray(m.attachments) && m.attachments.length ? m.attachments : undefined,
             ...(m.videoPending ? { generatingVideo: true, videoStartedAt: Date.parse(m.createdAt) } : {}),
+            ...(m.feedback ? { feedback: m.feedback } : {}),
             timestamp: formatTime(m.createdAt),
             artifacts: m.role === 'assistant' ? extractArtifacts(m.content, m.id) : undefined,
           }));
         conversationCacheRef.current.set(conversationId, loaded);
         setChatMessages(loaded);
       } catch (err) {
+    
         console.error('Error loading conversation messages:', err);
-        // A background refresh of a cached chat fails quietly; the cached copy stays on screen
         if (requestId === loadRequestRef.current && !opts.silent) {
           setChatMessages([
             {
@@ -436,7 +439,10 @@ function LeogixApp() {
         error?: string;
         truncated?: boolean;
         done?: boolean;
+        messageId?: string;
       }>(res.body)) {
+        // The id the reply was saved under, so it can be rated right away
+        if (event.messageId) updateMessage(assistantMsgId, { savedId: event.messageId });
         if (event.title && conversationId) {
           updateSession(conversationId, { title: event.title });
         }
@@ -585,6 +591,28 @@ function LeogixApp() {
     }
   };
 
+  // Thumbs up / down on a reply (clicking the same one again takes it back)
+  const handleFeedback = async (message: ChatMessage, rating: 'up' | 'down' | null) => {
+    const savedId = message.savedId ?? message.id;
+    if (!activeSessionId) return;
+    const previous = message.feedback;
+    updateMessage(message.id, { feedback: rating ?? undefined });
+    try {
+      const res = await fetch(
+        `/api/conversations/${encodeURIComponent(activeSessionId)}/messages/${encodeURIComponent(savedId)}/feedback`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
+          body: JSON.stringify({ rating }),
+        }
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch (err) {
+      console.error('Error saving feedback:', err);
+      updateMessage(message.id, { feedback: previous });
+    }
+  };
+
   const handleRenameSession = async (id: string, title: string) => {
     const oldTitle = sessions.find((s) => s.id === id)?.title;
     updateSession(id, { title });
@@ -636,6 +664,11 @@ function LeogixApp() {
     handleNewSession();
     closeMobileSidebar();
   });
+  // Phones (or a narrow window): the sidebar is a drawer, so the shortcut opens / closes it
+  const onSidebarShortcut = useEffectEvent(() => {
+    if (isMobile) setIsMobileSidebarOpen((prev) => !prev);
+    else setIsSidebarCollapsed((prev) => !prev);
+  });
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -648,7 +681,7 @@ function LeogixApp() {
         setIsCommandPaletteOpen((prev) => !prev);
       } else if (e.key === 'b') {
         e.preventDefault();
-        setIsSidebarCollapsed((prev) => !prev);
+        onSidebarShortcut();
       } else if (e.key === '\\') {
         e.preventDefault();
         setIsArtifactPanelOpen((prev) => !prev);
@@ -663,6 +696,9 @@ function LeogixApp() {
   useEffect(() => {
     void refreshUsage();
   }, [refreshUsage]);
+
+  // Code or documents in this chat that the canvas can open
+  const hasCanvasItems = chatMessages.some((m) => m.artifacts?.length);
 
   // Abort any in-flight stream when the page unmounts
   useEffect(() => stopStreaming, [stopStreaming]);
@@ -719,7 +755,8 @@ function LeogixApp() {
           currentMode={currentMode}
           isArtifactPanelOpen={isArtifactPanelOpen}
           onToggleArtifactPanel={() => setIsArtifactPanelOpen(!isArtifactPanelOpen)}
-          hasArtifacts={!!activeArtifact}
+          hasArtifacts={hasCanvasItems}
+          chatTitle={sessions.find((s) => s.id === activeSessionId)?.title}
           onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
           onOpenSettings={() => setIsSettingsOpen(true)}
           theme={theme}
@@ -738,6 +775,8 @@ function LeogixApp() {
             messages={chatMessages}
             onSendMessage={handleSendMessage}
             onRegenerate={handleRegenerate}
+            // Saved chats only (guests' chats aren't stored)
+            onFeedback={user && activeSessionId ? handleFeedback : undefined}
             onStop={stopStreaming}
             usage={usage}
             onLogin={() => openAuthModal('login')}
@@ -757,9 +796,11 @@ function LeogixApp() {
       <CommandPalette
         isOpen={isCommandPaletteOpen}
         onClose={() => setIsCommandPaletteOpen(false)}
-        onSelectMode={(mode) => setCurrentMode(mode)}
         onNewSession={handleNewSession}
         onToggleArtifactPanel={() => setIsArtifactPanelOpen(!isArtifactPanelOpen)}
+        onToggleSidebar={() =>
+          isMobile ? setIsMobileSidebarOpen((prev) => !prev) : setIsSidebarCollapsed((prev) => !prev)
+        }
         onOpenSettings={() => setIsSettingsOpen(true)}
         theme={theme}
         onToggleTheme={toggleTheme}

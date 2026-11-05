@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Camera, Clapperboard, FileText, ImageIcon, LogIn, Paperclip, Plus, WandSparkles } from 'lucide-react';
+import { Camera, Clapperboard, FileText, ImageIcon, LogIn, Paperclip, Plus, Repeat, WandSparkles } from 'lucide-react';
 import { ACCEPTED_FILES, DOCUMENT_ACCEPT, IMAGE_ACCEPT, MAX_ATTACHMENTS, MAX_FILE_BYTES, formatBytes } from '@/utils/attachments';
 
 const subscribe = () => () => {};
@@ -25,13 +25,15 @@ interface AttachMenuProps {
   onCreateImage?: () => void;
   // "Create video": the next message becomes a short clip
   onCreateVideo?: () => void;
+  // "Create GIF": the next message becomes a looping GIF
+  onCreateGif?: () => void;
 }
 
 /**
  * The "+" button next to the input, like ChatGPT: files, photos, documents, or the camera on
  * phones. Guests see the same menu with a prompt to log in.
  */
-export const AttachMenu: React.FC<AttachMenuProps> = ({ canAttach, attachedCount, onPick, onLogin, onCreateImage, onCreateVideo }) => {
+export const AttachMenu: React.FC<AttachMenuProps> = ({ canAttach, attachedCount, onPick, onLogin, onCreateImage, onCreateVideo, onCreateGif }) => {
   const [open, setOpen] = useState(false);
   // "Take a photo" only makes sense on phones and tablets
   const isTouch = useSyncExternalStore(subscribe, isTouchDevice, () => false);
@@ -152,6 +154,26 @@ export const AttachMenu: React.FC<AttachMenuProps> = ({ canAttach, attachedCount
                   <span className="min-w-0">
                     <span className="block text-sm font-medium text-gray-900 dark:text-zinc-100">Create video</span>
                     <span className="block text-[11px] text-gray-500 dark:text-zinc-400 truncate">A short clip from your idea or photo</span>
+                  </span>
+                </button>
+              )}
+              {onCreateGif && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpen(false);
+                    if (!canAttach) return onLogin?.();
+                    onCreateGif();
+                  }}
+                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors"
+                >
+                  <span className="w-8 h-8 rounded-lg bg-orange-500/10 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
+                    <Repeat className="w-4 h-4" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium text-gray-900 dark:text-zinc-100">Create GIF</span>
+                    <span className="block text-[11px] text-gray-500 dark:text-zinc-400 truncate">A looping GIF from your idea or photo</span>
                   </span>
                 </button>
               )}
