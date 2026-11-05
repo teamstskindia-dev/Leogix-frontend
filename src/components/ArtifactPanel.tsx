@@ -28,7 +28,15 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
 
   if (!artifact) {
     return (
-      <div className="h-full flex flex-col items-center justify-center bg-white dark:bg-[#18181b] text-gray-500 dark:text-zinc-400 p-8">
+      <div className="relative h-full flex flex-col items-center justify-center bg-white dark:bg-[#18181b] text-gray-500 dark:text-zinc-400 p-8">
+        <button
+          onClick={onClose}
+          title="Close"
+          aria-label="Close canvas"
+          className={`absolute top-3 right-3 ${iconButton}`}
+        >
+          <X className="w-4 h-4" />
+        </button>
         <div className="w-12 h-12 rounded-2xl bg-gray-100 dark:bg-zinc-800 flex items-center justify-center text-gray-400 dark:text-zinc-500 mb-3">
           <Code2 className="w-6 h-6" />
         </div>

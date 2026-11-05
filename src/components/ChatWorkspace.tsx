@@ -6,6 +6,7 @@ import {
   Check,
   RotateCcw,
   Square,
+  ArrowDown,
   ArrowUp,
   Lightbulb,
   Mic,
@@ -23,6 +24,8 @@ import {
   WandSparkles,
   Clapperboard,
   Film,
+  ThumbsUp,
+  ThumbsDown,
 } from 'lucide-react';
 import { AttachMenu } from './AttachMenu';
 import { Attachment, ChatMessage, CodeArtifact } from '@/types';
@@ -289,6 +292,8 @@ interface ChatWorkspaceProps {
   // Logged-in users can attach files; guests are asked to log in
   canAttach?: boolean;
   onRegenerate?: () => void;
+  // Thumbs up / down on a reply; null takes it back
+  onFeedback?: (message: ChatMessage, rating: 'up' | 'down' | null) => void;
   onStop?: () => void;
   usage?: Usage | null;
   onLogin?: () => void;
@@ -307,6 +312,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   onSendMessage,
   canAttach = false,
   onRegenerate,
+  onFeedback,
   onStop,
   usage,
   onLogin,
@@ -338,6 +344,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
     else if (!voice.isTranscribing) void voice.start();
   };
   const hasMessages = messages.length > 0;
+  const allArtifacts = messages.flatMap((m) => m.artifacts || []);
 
   // Attached files: uploaded as soon as they are picked, sent with the next message
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
@@ -463,10 +470,24 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
     textareaRef.current?.focus();
   };
 
-  // Auto-scroll when a new message is added
-  useEffect(() => {
+  // Scrolled up to read: a button brings the latest message back
+  const [showJump, setShowJump] = useState(false);
+  const jumpToLatest = () => {
     pinnedToBottomRef.current = true;
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    setShowJump(false);
+    // Instant: a smooth scroll through a long chat is cut short when pictures above finish loading
+    const el = scrollerRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  };
+
+  // Auto-scroll when a new message is added. A whole chat opening at once jumps straight to the
+  // end, like ChatGPT, instead of scrolling through every message.
+  const shownCountRef = useRef(0);
+  useEffect(() => {
+    const added = messages.length - shownCountRef.current;
+    shownCountRef.current = messages.length;
+    pinnedToBottomRef.current = true;
+    messagesEndRef.current?.scrollIntoView({ behavior: added > 2 ? 'auto' : 'smooth' });
   }, [messages.length]);
 
   // While a reply types itself out, follow it, unless the user scrolled up to read
@@ -593,7 +614,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
           ref={scrollerRef}
           onScroll={(e) => {
             const el = e.currentTarget;
-            pinnedToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+            const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+            pinnedToBottomRef.current = fromBottom < 120;
+            setShowJump(hasMessages && fromBottom > 400);
           }}
           className="flex-1 overflow-y-auto px-3 sm:px-4 md:px-8 py-4 sm:py-6"
         >
@@ -664,11 +687,11 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                 return (
                   <div
                     key={message.id}
-                    className={`flex gap-3.5 ${isUser ? 'justify-end' : 'justify-start'}`}
+                    className={`group/msg flex gap-3.5 ${isUser ? 'justify-end' : 'justify-start'}`}
                   >
                     {/* Assistant Icon */}
                     {!isUser && (
-                      <div className="w-7 h-7 rounded-xl bg-white dark:bg-zinc-800 border border-gray-200/80 dark:border-zinc-700/80 p-1 flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
+                      <div className="hidden sm:flex w-7 h-7 rounded-xl bg-white dark:bg-zinc-800 border border-gray-200/80 dark:border-zinc-700/80 p-1 items-center justify-center shrink-0 mt-0.5 shadow-xs">
                         <img src="/logo-chart-transparent.png" alt="Ask Leo" className="w-full h-full object-contain" />
                       </div>
                     )}
@@ -736,6 +759,34 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                             </span>
                           </button>
 
+                          {/* Thumbs up / down, like ChatGPT (saved replies only; clicking again takes it back) */}
+                          {onFeedback && !message.isError && (message.savedId || !message.id.startsWith('msg-')) && (
+                            <>
+                              <span>·</span>
+                              {(['up', 'down'] as const).map((rating) => {
+                                const Icon = rating === 'up' ? ThumbsUp : ThumbsDown;
+                                const chosen = message.feedback === rating;
+                                const label = rating === 'up' ? 'Good response' : 'Bad response';
+                                return (
+                                  <button
+                                    key={rating}
+                                    onClick={() => onFeedback(message, chosen ? null : rating)}
+                                    title={label}
+                                    aria-label={label}
+                                    aria-pressed={chosen}
+                                    className={`p-1 rounded-md transition-colors ${
+                                      chosen
+                                        ? 'text-gray-900 dark:text-zinc-100'
+                                        : 'hover:text-gray-900 dark:hover:text-zinc-100'
+                                    }`}
+                                  >
+                                    <Icon className={`w-3.5 h-3.5 ${chosen ? 'fill-current' : ''}`} />
+                                  </button>
+                                );
+                              })}
+                            </>
+                          )}
+
                           {/* Regenerate only makes sense for the latest answer */}
                           {onRegenerate && index === messages.length - 1 && (
                             <>
@@ -767,9 +818,23 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                         </div>
                       )}
 
-                      {/* User message timestamp */}
+                      {/* User message: copy (on hover, like ChatGPT) and timestamp */}
                       {isUser && (
-                        <div className="text-[10px] text-gray-400 dark:text-zinc-500 mt-1 mr-1">
+                        <div className="flex items-center gap-1 mt-1 mr-1 text-[10px] text-gray-400 dark:text-zinc-500">
+                          {message.content && (
+                            <button
+                              onClick={() => handleCopyMessage(message.id, message.content)}
+                              title="Copy message"
+                              aria-label="Copy message"
+                              className="p-1 rounded-md hover:text-gray-900 dark:hover:text-zinc-100 transition-opacity md:opacity-0 md:group-hover/msg:opacity-100 focus-visible:opacity-100"
+                            >
+                              {copiedMsgId === message.id ? (
+                                <Check className="w-3.5 h-3.5 text-orange-500" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          )}
                           {message.timestamp}
                         </div>
                       )}
@@ -786,7 +851,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                 !messages[messages.length - 1]?.reasoning &&
                 !messages[messages.length - 1]?.thinking && (
                   <div className="flex gap-3.5 justify-start animate-in fade-in duration-200">
-                    <div className="w-7 h-7 rounded-xl bg-white dark:bg-zinc-800 border border-gray-200/80 dark:border-zinc-700/80 p-1 flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
+                    <div className="hidden sm:flex w-7 h-7 rounded-xl bg-white dark:bg-zinc-800 border border-gray-200/80 dark:border-zinc-700/80 p-1 items-center justify-center shrink-0 mt-0.5 shadow-xs">
                       <img src="/logo-chart-transparent.png" alt="Ask Leo" className="w-full h-full object-contain" />
                     </div>
                     {messages[messages.length - 1]?.generatingVideo ? (
@@ -833,7 +898,18 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
         </div>
 
         {/* Clean, Floating ChatGPT & Claude style Prompt Input Bar */}
-        <div className="px-3 sm:px-4 md:px-8 pb-[max(1rem,env(safe-area-inset-bottom))] pt-1 bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-md shrink-0">
+        <div className="relative px-3 sm:px-4 md:px-8 pb-[max(1rem,env(safe-area-inset-bottom))] pt-1 bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-md shrink-0">
+          {showJump && (
+            <button
+              type="button"
+              onClick={jumpToLatest}
+              title="Scroll to latest message"
+              aria-label="Scroll to latest message"
+              className="absolute -top-12 left-1/2 -translate-x-1/2 z-10 w-9 h-9 rounded-full flex items-center justify-center bg-white dark:bg-zinc-800 border border-gray-200 dark:border-zinc-700 text-gray-700 dark:text-zinc-200 shadow-md hover:bg-gray-50 dark:hover:bg-zinc-700 transition-colors animate-in fade-in duration-150"
+            >
+              <ArrowDown className="w-4 h-4" />
+            </button>
+          )}
           <div className="max-w-3xl mx-auto">
             {/* Input Container (Claude / ChatGPT style rounded pill container) */}
             {/* Enhance prompt: compare "Your prompt" with the improved one, then choose */}
@@ -934,7 +1010,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                     type="button"
                     onClick={() => setImageMode(false)}
                     title="Cancel image mode"
-                    className="rounded-full p-0.5 hover:bg-orange-500/20"
+                    className="-my-0.5 rounded-full p-1 hover:bg-orange-500/20"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -983,7 +1059,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                       type="button"
                       onClick={() => setVideoMode(false)}
                       title={gifMode ? 'Cancel GIF mode' : 'Cancel video mode'}
-                      className="rounded-full p-0.5 hover:bg-orange-500/20"
+                      className="-my-0.5 rounded-full p-1 hover:bg-orange-500/20"
                     >
                       <X className="h-3 w-3" />
                     </button>
@@ -1232,8 +1308,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
       {isArtifactPanelOpen && (
         <div className="fixed inset-0 z-40 bg-white dark:bg-[#141417] lg:static lg:z-auto lg:block lg:w-2/5 xl:w-5/12 h-dvh lg:h-full lg:border-l border-gray-200/80 dark:border-zinc-800/80 animate-in fade-in slide-in-from-right duration-200">
           <ArtifactPanel
-            artifact={activeArtifact}
-            allArtifacts={messages.flatMap((m) => m.artifacts || [])}
+            // Opened from the header with nothing picked yet: show the latest item
+            artifact={activeArtifact ?? allArtifacts[allArtifacts.length - 1] ?? null}
+            allArtifacts={allArtifacts}
             onSelectArtifact={onSelectArtifact}
             onClose={onToggleArtifactPanel}
           />
