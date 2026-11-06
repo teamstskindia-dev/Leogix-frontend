@@ -24,6 +24,8 @@ import {
   WandSparkles,
   Clapperboard,
   Film,
+  ThumbsUp,
+  ThumbsDown,
 } from 'lucide-react';
 import { AttachMenu } from './AttachMenu';
 import { Attachment, ChatMessage, CodeArtifact } from '@/types';
@@ -290,6 +292,8 @@ interface ChatWorkspaceProps {
   // Logged-in users can attach files; guests are asked to log in
   canAttach?: boolean;
   onRegenerate?: () => void;
+  // Thumbs up / down on a reply; null takes it back
+  onFeedback?: (message: ChatMessage, rating: 'up' | 'down' | null) => void;
   onStop?: () => void;
   usage?: Usage | null;
   onLogin?: () => void;
@@ -308,6 +312,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   onSendMessage,
   canAttach = false,
   onRegenerate,
+  onFeedback,
   onStop,
   usage,
   onLogin,
@@ -753,6 +758,34 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                               {copiedMsgId === message.id ? 'Copied' : 'Copy'}
                             </span>
                           </button>
+
+                          {/* Thumbs up / down, like ChatGPT (saved replies only; clicking again takes it back) */}
+                          {onFeedback && !message.isError && (message.savedId || !message.id.startsWith('msg-')) && (
+                            <>
+                              <span>·</span>
+                              {(['up', 'down'] as const).map((rating) => {
+                                const Icon = rating === 'up' ? ThumbsUp : ThumbsDown;
+                                const chosen = message.feedback === rating;
+                                const label = rating === 'up' ? 'Good response' : 'Bad response';
+                                return (
+                                  <button
+                                    key={rating}
+                                    onClick={() => onFeedback(message, chosen ? null : rating)}
+                                    title={label}
+                                    aria-label={label}
+                                    aria-pressed={chosen}
+                                    className={`p-1 rounded-md transition-colors ${
+                                      chosen
+                                        ? 'text-gray-900 dark:text-zinc-100'
+                                        : 'hover:text-gray-900 dark:hover:text-zinc-100'
+                                    }`}
+                                  >
+                                    <Icon className={`w-3.5 h-3.5 ${chosen ? 'fill-current' : ''}`} />
+                                  </button>
+                                );
+                              })}
+                            </>
+                          )}
 
                           {/* Regenerate only makes sense for the latest answer */}
                           {onRegenerate && index === messages.length - 1 && (

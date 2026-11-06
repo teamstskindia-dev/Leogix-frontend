@@ -89,6 +89,7 @@ interface ApiMessage {
   createdAt: string;
   // Leo is still making the video for this reply
   videoPending?: boolean;
+  feedback?: 'up' | 'down';
 }
 
 function errorMessage(id: string, text: string): Partial<ChatMessage> {
@@ -237,14 +238,8 @@ function LeogixApp() {
             tokenCount: m.tokens ?? undefined,
             sources: Array.isArray(m.sources) && m.sources.length ? m.sources : undefined,
             attachments: Array.isArray(m.attachments) && m.attachments.length ? m.attachments : undefined,
-            ...(m.videoPending
-              ? {
-                  generatingVideo: true,
-                  videoStartedAt: Date.parse(m.createdAt),
-                  // The saved placeholder says "Your GIF is being created…" for a GIF
-                  ...(/\bGIF\b/.test(m.content) ? { videoLabel: 'Creating your GIF…' } : {}),
-                }
-              : {}),
+            ...(m.videoPending ? { generatingVideo: true, videoStartedAt: Date.parse(m.createdAt) } : {}),
+            ...(m.feedback ? { feedback: m.feedback } : {}),
             timestamp: formatTime(m.createdAt),
             artifacts: m.role === 'assistant' ? extractArtifacts(m.content, m.id) : undefined,
           }));
@@ -444,7 +439,10 @@ function LeogixApp() {
         error?: string;
         truncated?: boolean;
         done?: boolean;
+        messageId?: string;
       }>(res.body)) {
+        // The id the reply was saved under, so it can be rated right away
+        if (event.messageId) updateMessage(assistantMsgId, { savedId: event.messageId });
         if (event.title && conversationId) {
           updateSession(conversationId, { title: event.title });
         }
@@ -590,6 +588,28 @@ function LeogixApp() {
     } catch (err) {
       console.error('Error pinning conversation:', err);
       updateSession(id, { pinned: !pinned });
+    }
+  };
+
+  // Thumbs up / down on a reply (clicking the same one again takes it back)
+  const handleFeedback = async (message: ChatMessage, rating: 'up' | 'down' | null) => {
+    const savedId = message.savedId ?? message.id;
+    if (!activeSessionId) return;
+    const previous = message.feedback;
+    updateMessage(message.id, { feedback: rating ?? undefined });
+    try {
+      const res = await fetch(
+        `/api/conversations/${encodeURIComponent(activeSessionId)}/messages/${encodeURIComponent(savedId)}/feedback`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
+          body: JSON.stringify({ rating }),
+        }
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch (err) {
+      console.error('Error saving feedback:', err);
+      updateMessage(message.id, { feedback: previous });
     }
   };
 
@@ -755,6 +775,8 @@ function LeogixApp() {
             messages={chatMessages}
             onSendMessage={handleSendMessage}
             onRegenerate={handleRegenerate}
+            // Saved chats only (guests' chats aren't stored)
+            onFeedback={user && activeSessionId ? handleFeedback : undefined}
             onStop={stopStreaming}
             usage={usage}
             onLogin={() => openAuthModal('login')}

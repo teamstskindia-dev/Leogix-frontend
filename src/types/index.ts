@@ -87,6 +87,10 @@ export interface ChatMessage {
   thinking?: boolean;
   // A reply received in this session: shown with a typing effect (saved history appears at once)
   animate?: boolean;
+  // Id the reply was saved under (a reply streamed in this visit has a temporary `id`)
+  savedId?: string;
+  // The user's thumbs up / down on this reply
+  feedback?: 'up' | 'down';
 }
 
 export interface AIModel {
