@@ -237,7 +237,14 @@ function LeogixApp() {
             tokenCount: m.tokens ?? undefined,
             sources: Array.isArray(m.sources) && m.sources.length ? m.sources : undefined,
             attachments: Array.isArray(m.attachments) && m.attachments.length ? m.attachments : undefined,
-            ...(m.videoPending ? { generatingVideo: true, videoStartedAt: Date.parse(m.createdAt) } : {}),
+            ...(m.videoPending
+              ? {
+                  generatingVideo: true,
+                  videoStartedAt: Date.parse(m.createdAt),
+                  // The saved placeholder says "Your GIF is being created…" for a GIF
+                  ...(/\bGIF\b/.test(m.content) ? { videoLabel: 'Creating your GIF…' } : {}),
+                }
+              : {}),
             timestamp: formatTime(m.createdAt),
             artifacts: m.role === 'assistant' ? extractArtifacts(m.content, m.id) : undefined,
           }));

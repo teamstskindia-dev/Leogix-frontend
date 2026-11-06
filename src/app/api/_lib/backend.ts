@@ -35,6 +35,13 @@ export function backendHeaders(req: Request, json = false): Record<string, strin
   const clientIp =
     req.headers.get('x-real-ip') || forwarded?.split(',').pop()?.trim();
   if (clientIp) headers['X-Forwarded-For'] = clientIp;
+  // Proxies between here and the backend (Traefik) replace X-Forwarded-For, so the visitor's IP
+  // also goes in a header of our own, which the backend trusts only with the shared secret
+  const secret = process.env.PROXY_SECRET;
+  if (clientIp && secret) {
+    headers['X-Leo-Client-IP'] = clientIp;
+    headers['X-Leo-Proxy-Secret'] = secret;
+  }
   return headers;
 }
 
@@ -65,7 +72,8 @@ export function readBackendError(data: unknown, fallback: string): string {
 /** Error body for the browser. Quota errors keep their code/scope so the UI can react (e.g. ask a guest to log in). */
 export function errorResponse(status: number, data: unknown, fallbackError: string) {
   const d = (data ?? {}) as { code?: string; scope?: string; resetsAt?: string };
-  if (status === 429 && (d.code === 'quota_exceeded' || d.code === 'image_quota_exceeded' || d.code === 'video_quota_exceeded')) {
+  // quota_exceeded, image_/video_/voice_/enhance_quota_exceeded: the backend's own message
+  if (status === 429 && typeof d.code === 'string' && /^(?:\w+_)?quota_exceeded$/.test(d.code)) {
     return NextResponse.json(
       { error: readBackendError(data, fallbackError), code: d.code, scope: d.scope, resetsAt: d.resetsAt },
       { status },

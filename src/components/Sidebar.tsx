@@ -16,7 +16,6 @@ import {
   PanelLeftClose,
   LogIn,
   LogOut,
-  Sparkles,
   X,
   ChartBar,
 } from 'lucide-react';
