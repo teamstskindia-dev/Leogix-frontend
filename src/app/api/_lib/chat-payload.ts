@@ -20,6 +20,7 @@ export interface ChatRequestBody {
   model?: unknown;
   history?: unknown;
   conversationId?: unknown;
+  projectId?: unknown;
   regenerate?: unknown;
   timeZone?: unknown;
   mode?: unknown;
@@ -57,6 +58,8 @@ export function buildChatPayload(body: ChatRequestBody) {
   if (typeof body.conversationId === 'string' && body.conversationId) {
     payload.conversationId = body.conversationId;
   }
+  // A new chat started inside a project (the backend checks it is the user's)
+  if (typeof body.projectId === 'string' && /^[0-9a-f-]{36}$/i.test(body.projectId)) payload.projectId = body.projectId;
   if (body.regenerate === true) payload.regenerate = true;
   // "Create image" in the composer: the backend creates a picture from this message
   if (body.mode === 'image') {
