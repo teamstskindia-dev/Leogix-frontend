@@ -19,8 +19,20 @@ export interface Session {
   timestamp: string;
   dateGroup: DateGroup;
   pinned?: boolean;
+  // The project (folder) the chat is in; such chats show inside the project, not in the main list
+  projectId?: string | null;
   modelId: string;
   previewSnippet: string;
+}
+
+/** A folder of chats with its own instructions and files (like ChatGPT / Claude Projects). */
+export interface Project {
+  id: string;
+  name: string;
+  instructions?: string | null;
+  chatCount?: number;
+  fileCount?: number;
+  updatedAt: string;
 }
 
 export interface CodeArtifact {

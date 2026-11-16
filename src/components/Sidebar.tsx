@@ -18,8 +18,11 @@ import {
   LogOut,
   X,
   ChartBar,
+  Folder,
+  FolderPlus,
+  FolderMinus,
 } from 'lucide-react';
-import { AppMode, DATE_GROUPS, Session } from '@/types';
+import { AppMode, DATE_GROUPS, Project, Session } from '@/types';
 import { useAuth } from '@/context/AuthContext';
 import { useChatSearch, type ChatSearchResult } from '@/hooks/useChatSearch';
 import { useShortcut } from '@/hooks/useShortcut';
@@ -52,6 +55,12 @@ interface SidebarProps {
   isMobile?: boolean;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
+  // Projects (folders of chats): signed-in users only
+  projects?: Project[];
+  activeProjectId?: string | null;
+  onSelectProject?: (id: string) => void;
+  onNewProject?: () => void;
+  onMoveToProject?: (sessionId: string, projectId: string | null) => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -71,6 +80,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isMobile = false,
   mobileOpen = false,
   onCloseMobile,
+  projects = [],
+  activeProjectId,
+  onSelectProject,
+  onNewProject,
+  onMoveToProject,
 }) => {
   // While the session is still being checked (and nobody was remembered), show neither the
   // signed-in profile nor the guest "Log in" prompts, so a signed-in user never sees them flash
@@ -91,8 +105,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [drawerOpen, onCloseMobile]);
 
-  const filteredSessions = sessions.filter((s) =>
-    s.title.toLowerCase().includes(searchQuery.toLowerCase())
+  // Chats inside a project are listed on the project's page, not here (like ChatGPT / Claude)
+  const filteredSessions = sessions.filter(
+    (s) => !s.projectId && s.title.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
   const openSearchResult = (id: string) => {
@@ -247,6 +262,36 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             )}
 
+            {user && !search.active && onNewProject && (
+              <div>
+                <div className="text-xs font-semibold text-gray-500 dark:text-zinc-400 px-2.5 mb-1.5">Projects</div>
+                <div className="space-y-0.5">
+                  <button
+                    onClick={onNewProject}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-sm text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/50 hover:text-zinc-900 dark:hover:text-zinc-200 transition-colors"
+                  >
+                    <FolderPlus className="w-4 h-4 shrink-0" />
+                    <span>New project</span>
+                  </button>
+                  {projects.map((p) => (
+                    <button
+                      key={p.id}
+                      onClick={() => onSelectProject?.(p.id)}
+                      title={p.name}
+                      className={`w-full flex items-center gap-2 px-3 py-2 rounded-xl text-sm text-left transition-colors ${
+                        activeProjectId === p.id
+                          ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-medium'
+                          : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/50 hover:text-zinc-900 dark:hover:text-zinc-200'
+                      }`}
+                    >
+                      <Folder className="w-4 h-4 shrink-0 text-orange-600/80 dark:text-orange-400/80" />
+                      <span className="truncate">{p.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {search.active ? (
               <SearchResults
                 query={searchQuery}
@@ -272,6 +317,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       onDelete={() => onDeleteSession(session.id)}
                       onRename={(title) => onRenameSession(session.id, title)}
                       onTogglePin={() => onTogglePin(session.id, !session.pinned)}
+                      projects={projects}
+                      onMoveToProject={onMoveToProject && ((projectId) => onMoveToProject(session.id, projectId))}
                     />
                   ))}
                 </div>
@@ -494,6 +541,8 @@ interface SessionRowProps {
   onDelete: () => void;
   onRename: (title: string) => void;
   onTogglePin: () => void;
+  projects?: Project[];
+  onMoveToProject?: (projectId: string | null) => void;
 }
 
 const MAX_TITLE = 100;
@@ -507,15 +556,20 @@ const SessionRow: React.FC<SessionRowProps> = ({
   onDelete,
   onRename,
   onTogglePin,
+  projects = [],
+  onMoveToProject,
 }) => {
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(session.title);
 
+  // Pin, Rename, Delete, then "Move to" with one row per project (the list scrolls past 6)
+  const moveTargets = onMoveToProject ? projects.filter((p) => p.id !== session.projectId) : [];
+  const menuHeight = 140 + (moveTargets.length ? 30 + Math.min(moveTargets.length, 6) * 36 : 0) + (session.projectId && onMoveToProject ? 36 : 0);
   const openMenu = (x: number, y: number) =>
     setMenuAt({
       x: Math.max(8, Math.min(x, window.innerWidth - MENU_WIDTH - 8)),
-      y: Math.max(8, Math.min(y, window.innerHeight - 140)),
+      y: Math.max(8, Math.min(y, window.innerHeight - menuHeight)),
     });
 
   const startRename = () => {
@@ -645,6 +699,44 @@ const SessionRow: React.FC<SessionRowProps> = ({
                 <Trash2 className="w-3.5 h-3.5" />
                 Delete
               </button>
+              {onMoveToProject && (moveTargets.length > 0 || session.projectId) && (
+                <div className="mt-1 pt-1 border-t border-gray-100 dark:border-zinc-800">
+                  {moveTargets.length > 0 && (
+                    <>
+                      <div className="px-3 pt-1 pb-1 text-[11px] font-semibold text-gray-400 dark:text-zinc-500">Move to project</div>
+                      <div className="max-h-[216px] overflow-y-auto">
+                        {moveTargets.map((p) => (
+                          <button
+                            key={p.id}
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuAt(null);
+                              onMoveToProject(p.id);
+                            }}
+                            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-gray-800 dark:text-zinc-200 hover:bg-gray-100 dark:hover:bg-zinc-800 focus-visible:bg-gray-100 dark:focus-visible:bg-zinc-800 outline-none"
+                          >
+                            <Folder className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{p.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                  {session.projectId && (
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuAt(null);
+                        onMoveToProject(null);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-gray-800 dark:text-zinc-200 hover:bg-gray-100 dark:hover:bg-zinc-800 focus-visible:bg-gray-100 dark:focus-visible:bg-zinc-800 outline-none"
+                    >
+                      <FolderMinus className="w-3.5 h-3.5 shrink-0" />
+                      Remove from project
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </>,
           document.body
