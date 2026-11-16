@@ -7,6 +7,7 @@ import { CommandPalette } from '@/components/CommandPalette';
 import { SettingsModal } from '@/components/SettingsModal';
 import { AuthModal } from '@/components/AuthModal';
 import { UpgradeModal } from '@/components/UpgradeModal';
+import { NewProjectModal, ProjectOverview } from '@/components/ProjectView';
 import { useAuth } from '@/context/AuthContext';
 import {
   AppMode,
@@ -14,6 +15,7 @@ import {
   ChatMessage,
   CodeArtifact,
   DateGroup,
+  Project,
   Session,
 } from '@/types';
 import { extractArtifacts } from '@/utils/artifacts';
@@ -75,6 +77,7 @@ interface ApiConversation {
   
   title: string;
   pinnedAt?: string | null;
+  projectId?: string | null;
   updatedAt: string;
   messages?: { content: string }[];
 }
@@ -112,6 +115,13 @@ function LeogixApp() {
   // '' means a fresh, not-yet-saved chat. The conversation is only created when the first message is sent.
   const [activeSessionId, setActiveSessionId] = useState<string>('');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  // Projects (folders of chats). With a project open and no chat selected, its page is shown and
+  // the next message starts a new chat inside it
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [isNewProjectOpen, setIsNewProjectOpen] = useState(false);
+  const [projectRefreshKey, setProjectRefreshKey] = useState(0);
+  const closeNewProject = useCallback(() => setIsNewProjectOpen(false), []);
 
   // Artifact Canvas state
   const [activeArtifact, setActiveArtifact] = useState<CodeArtifact | null>(null);
@@ -187,6 +197,13 @@ function LeogixApp() {
           return;
         }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        // Projects load on their own: the chat list still shows if they fail
+        void fetch('/api/projects', { cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : []))
+          .then((list) => {
+            if (!cancelled && Array.isArray(list)) setProjects(list as Project[]);
+          })
+          .catch(() => undefined);
         const dbConversations = await res.json();
         if (cancelled || !Array.isArray(dbConversations)) return;
 
@@ -198,6 +215,7 @@ function LeogixApp() {
             timestamp: formatTime(c.updatedAt),
             dateGroup: getDateGroup(c.updatedAt),
             pinned: !!c.pinnedAt,
+            projectId: c.projectId ?? null,
             modelId: 'auto',
             previewSnippet: c.messages?.[0]?.content?.slice(0, 60) || '',
           }))
@@ -324,6 +342,7 @@ function LeogixApp() {
             mode: currentMode,
             timestamp: 'Just now',
             dateGroup: 'Today',
+            projectId: activeProjectId,
             modelId: 'auto',
             previewSnippet: sidebarText.slice(0, 60),
           },
@@ -396,6 +415,8 @@ function LeogixApp() {
           message: text,
           attachmentIds: files.map((f) => f.id),
           conversationId,
+          // Only a new chat is started in the open project; a saved chat keeps its own
+          ...(!activeSessionId && activeProjectId ? { projectId: activeProjectId } : {}),
           history,
           regenerate,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -555,6 +576,44 @@ function LeogixApp() {
   // New chat is purely client-side until the first message is sent: no empty rows in the database
   const handleNewSession = () => {
     resetToNewChat();
+    setActiveProjectId(null);
+  };
+
+  // Opens a project's page (instructions, files, chats); typing there starts a chat in it
+  const handleSelectProject = (id: string) => {
+    resetToNewChat();
+    setActiveProjectId(id);
+  };
+
+  const handleProjectChanged = (patch: Partial<Project> & { id: string }) => {
+    setProjects((prev) => prev.map((p) => (p.id === patch.id ? { ...p, ...patch } : p)));
+  };
+
+  // The project is gone; its chats were kept and move back to the chat list
+  const handleProjectDeleted = (id: string) => {
+    setProjects((prev) => prev.filter((p) => p.id !== id));
+    setSessions((prev) => prev.map((s) => (s.projectId === id ? { ...s, projectId: null } : s)));
+    if (activeProjectId === id) setActiveProjectId(null);
+  };
+
+  const handleMoveToProject = async (id: string, projectId: string | null) => {
+    const before = sessions.find((s) => s.id === id)?.projectId ?? null;
+    updateSession(id, { projectId });
+    // The open chat moved: the header shows its new project
+    if (id === activeSessionId) setActiveProjectId(projectId);
+    try {
+      const res = await fetch(`/api/conversations/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ projectId }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setProjectRefreshKey((k) => k + 1);
+    } catch (err) {
+      console.error('Error moving conversation:', err);
+      updateSession(id, { projectId: before });
+      if (id === activeSessionId) setActiveProjectId(before);
+    }
   };
 
   const handleDeleteSession = async (id: string) => {
@@ -641,6 +700,8 @@ function LeogixApp() {
     setActiveArtifact(null);
     setIsArtifactPanelOpen(false);
     const session = sessions.find((s) => s.id === id);
+    // A chat inside a project keeps the project open (its name shows in the header)
+    setActiveProjectId(session?.projectId ?? null);
     if (session) {
       setCurrentMode(session.mode);
     }
@@ -697,6 +758,9 @@ function LeogixApp() {
     void refreshUsage();
   }, [refreshUsage]);
 
+  const activeProject = activeProjectId ? projects.find((p) => p.id === activeProjectId) : undefined;
+  const activeChatTitle = sessions.find((s) => s.id === activeSessionId)?.title;
+
   // Code or documents in this chat that the canvas can open
   const hasCanvasItems = chatMessages.some((m) => m.artifacts?.length);
 
@@ -739,6 +803,17 @@ function LeogixApp() {
         onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
         theme={theme}
         onToggleTheme={toggleTheme}
+        projects={projects}
+        activeProjectId={activeProjectId}
+        onSelectProject={(id) => {
+          handleSelectProject(id);
+          closeMobileSidebar();
+        }}
+        onNewProject={() => {
+          closeMobileSidebar();
+          setIsNewProjectOpen(true);
+        }}
+        onMoveToProject={handleMoveToProject}
         onUpgrade={
           upgradeHandler &&
           (() => {
@@ -756,7 +831,7 @@ function LeogixApp() {
           isArtifactPanelOpen={isArtifactPanelOpen}
           onToggleArtifactPanel={() => setIsArtifactPanelOpen(!isArtifactPanelOpen)}
           hasArtifacts={hasCanvasItems}
-          chatTitle={sessions.find((s) => s.id === activeSessionId)?.title}
+          chatTitle={activeProject ? (activeChatTitle ? `${activeProject.name} › ${activeChatTitle}` : activeProject.name) : activeChatTitle}
           onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
           onOpenSettings={() => setIsSettingsOpen(true)}
           theme={theme}
@@ -788,6 +863,19 @@ function LeogixApp() {
             onToggleArtifactPanel={() => setIsArtifactPanelOpen(!isArtifactPanelOpen)}
             isLoading={isLoading}
             isConversationLoading={isConversationLoading}
+            emptyState={
+              activeProject && !activeSessionId ? (
+                <ProjectOverview
+                  key={activeProject.id}
+                  projectId={activeProject.id}
+                  refreshKey={projectRefreshKey}
+                  onOpenChat={handleSelectSession}
+                  onChanged={handleProjectChanged}
+                  onDeleted={handleProjectDeleted}
+                />
+              ) : undefined
+            }
+            inputPlaceholder={activeProject && !activeSessionId ? `New chat in ${activeProject.name}…` : undefined}
           />
         </main>
       </div>
@@ -823,6 +911,18 @@ function LeogixApp() {
           void refreshUsage();
         }}
       />
+
+      {/* New project: opened from the sidebar */}
+      {isNewProjectOpen && (
+        <NewProjectModal
+          onClose={closeNewProject}
+          onCreated={(project) => {
+            setIsNewProjectOpen(false);
+            setProjects((prev) => [project, ...prev]);
+            handleSelectProject(project.id);
+          }}
+        />
+      )}
 
       {/* Authentication & User Account Modal */}
       {!user && isAuthModalOpen && (

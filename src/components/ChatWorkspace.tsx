@@ -305,6 +305,10 @@ interface ChatWorkspaceProps {
   isLoading?: boolean;
   // Opening a saved chat: show a skeleton instead of the empty "new chat" screen
   isConversationLoading?: boolean;
+  // Shown instead of the welcome screen while there are no messages (e.g. a project's page)
+  emptyState?: React.ReactNode;
+  // Placeholder of the message box, e.g. "New chat in Bharat Times"
+  inputPlaceholder?: string;
 }
 
 export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
@@ -323,6 +327,8 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   onToggleArtifactPanel,
   isLoading = false,
   isConversationLoading = false,
+  emptyState,
+  inputPlaceholder,
 }) => {
   const [inputText, setInputText] = useState('');
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
@@ -634,6 +640,8 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                 </div>
               </div>
             </div>
+          ) : messages.length === 0 && emptyState ? (
+            emptyState
           ) : messages.length === 0 ? (
             /* Clean, Welcoming ChatGPT / Claude Hero Screen */
             <div className="min-h-full max-w-2xl mx-auto flex flex-col justify-center items-center text-center px-4 py-8 animate-in fade-in duration-300">
@@ -1184,7 +1192,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                       : 'Describe the image you want…'
                     : pendingFiles.length
                       ? 'Ask about the file…'
-                      : 'Ask Leo anything…'
+                      : inputPlaceholder || 'Ask Leo anything…'
                 }
                 rows={1}
                 className="flex-1 min-w-0 self-center bg-transparent py-1.5 text-base leading-6 text-gray-900 dark:text-zinc-100 placeholder-gray-500 dark:placeholder-zinc-400 focus:outline-hidden resize-none max-h-45"
