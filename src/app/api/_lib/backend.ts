@@ -33,7 +33,7 @@ export function backendHeaders(req: Request, json = false): Record<string, strin
   // for per-user rate limiting and guest quotas (backend must run with TRUST_PROXY set).
   const forwarded = req.headers.get('x-forwarded-for');
   const clientIp =
-    req.headers.get('x-real-ip') || forwarded?.split(',').pop()?.trim();
+    req.headers.get('x-real-ip') || forwarded?.split(',')[0]?.trim();
   if (clientIp) headers['X-Forwarded-For'] = clientIp;
   // Proxies between here and the backend (Traefik) replace X-Forwarded-For, so the visitor's IP
   // also goes in a header of our own, which the backend trusts only with the shared secret

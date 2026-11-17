@@ -4,6 +4,9 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 
 const MAX_SECONDS = 60;
 const SAMPLE_RATE = 16_000;
+// Bars in the live waveform, and how often a new one is added (ms)
+export const WAVE_BARS = 48;
+const WAVE_STEP_MS = 70;
 
 const subscribe = () => () => {};
 const canRecord = () =>
@@ -62,6 +65,9 @@ export function useVoiceTyping(onText: (text: string) => void) {
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  // Loudness of the last WAVE_BARS moments (0-1), newest last: drawn as a moving waveform
+  const [levels, setLevels] = useState<number[]>(() => Array(WAVE_BARS).fill(0));
+  const meterRef = useRef<{ ctx: AudioContext; frame: number } | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const discardRef = useRef(false);
@@ -70,6 +76,44 @@ export function useVoiceTyping(onText: (text: string) => void) {
   useEffect(() => {
     onTextRef.current = onText;
   });
+
+  const stopMeter = useCallback(() => {
+    const meter = meterRef.current;
+    meterRef.current = null;
+    if (!meter) return;
+    cancelAnimationFrame(meter.frame);
+    void meter.ctx.close().catch(() => undefined);
+  }, []);
+
+  /** Reads the microphone's loudness while recording, like ChatGPT's moving waveform. */
+  const startMeter = useCallback((stream: MediaStream) => {
+    try {
+      const ctx = new AudioContext();
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      const samples = new Uint8Array(analyser.fftSize);
+      let last = 0;
+      const meter = { ctx, frame: 0 };
+      const tick = (now: number) => {
+        if (meterRef.current !== meter) return;
+        if (now - last >= WAVE_STEP_MS) {
+          last = now;
+          analyser.getByteTimeDomainData(samples);
+          let sum = 0;
+          for (const v of samples) sum += ((v - 128) / 128) ** 2;
+          // Speech is quiet in raw numbers: scale it up so a normal voice fills the bar
+          const level = Math.min(1, Math.sqrt(sum / samples.length) * 4.5);
+          setLevels((prev) => [...prev.slice(1), level]);
+        }
+        meter.frame = requestAnimationFrame(tick);
+      };
+      meterRef.current = meter;
+      meter.frame = requestAnimationFrame(tick);
+    } catch {
+      // No waveform (very old browser): recording still works
+    }
+  }, []);
 
   const stop = useCallback(() => {
     clearInterval(timerRef.current);
@@ -103,6 +147,7 @@ export function useVoiceTyping(onText: (text: string) => void) {
     discardRef.current = false;
     recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
     recorder.onstop = async () => {
+      stopMeter();
       stream.getTracks().forEach((t) => t.stop());
       recorderRef.current = null;
       setIsListening(false);
@@ -129,6 +174,8 @@ export function useVoiceTyping(onText: (text: string) => void) {
     recorderRef.current = recorder;
     recorder.start();
     setSeconds(0);
+    setLevels(Array(WAVE_BARS).fill(0));
+    startMeter(stream);
     setIsListening(true);
     const startedAt = Date.now();
     timerRef.current = setInterval(() => {
@@ -136,17 +183,18 @@ export function useVoiceTyping(onText: (text: string) => void) {
       setSeconds(s);
       if (s >= MAX_SECONDS) stop();
     }, 250);
-  }, [stop]);
+  }, [stop, startMeter, stopMeter]);
 
   // Stop the microphone if the input goes away (e.g. switching chats)
   useEffect(
     () => () => {
       clearInterval(timerRef.current);
       discardRef.current = true;
+      stopMeter();
       if (recorderRef.current?.state === 'recording') recorderRef.current.stop();
     },
-    [],
+    [stopMeter],
   );
 
-  return { isSupported, isListening, isTranscribing, seconds, error, start, stop, cancel, clearError: () => setError(null) };
+  return { isSupported, isListening, isTranscribing, seconds, levels, error, start, stop, cancel, clearError: () => setError(null) };
 }

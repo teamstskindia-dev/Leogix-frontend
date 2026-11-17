@@ -8,6 +8,9 @@ import { SettingsModal } from '@/components/SettingsModal';
 import { AuthModal } from '@/components/AuthModal';
 import { UpgradeModal } from '@/components/UpgradeModal';
 import { NewProjectModal, ProjectOverview } from '@/components/ProjectView';
+import { LibraryView } from '@/components/LibraryView';
+import { useSinglePlayingMedia } from '@/hooks/useSinglePlayingMedia';
+import { useKeyboardAwareHeight } from '@/hooks/useKeyboardAwareHeight';
 import { useAuth } from '@/context/AuthContext';
 import {
   AppMode,
@@ -95,6 +98,48 @@ interface ApiMessage {
   feedback?: 'up' | 'down';
 }
 
+type Route = { chat?: string; project?: string; library?: boolean };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function readRoute(search: string): Route {
+  const params = new URLSearchParams(search);
+  const chat = params.get('c');
+  const project = params.get('p');
+  if (chat && UUID.test(chat)) return { chat };
+  if (project && UUID.test(project)) return { project };
+  if (params.get('view') === 'library') return { library: true };
+  return {};
+}
+
+function routeUrl(route: Route): string {
+  if (route.chat) return `/?c=${route.chat}`;
+  if (route.project) return `/?p=${route.project}`;
+  if (route.library) return '/?view=library';
+  return '/';
+}
+
+/**
+ * Loading saved chats: a busy moment (rate limit, a server restart, a dropped connection) is tried
+ * again a couple of times before the user sees an error. 401 / 404 are answers, not hiccups.
+ */
+async function fetchWithRetry(url: string, init: RequestInit, tries = 3): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const last = attempt >= tries - 1;
+    try {
+      const res = await fetch(url, init);
+      const hiccup = res.status === 429 || res.status >= 500;
+      if (!hiccup || last) return res;
+    } catch (err) {
+      if (last || (err as Error).name === 'AbortError') throw err;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 700 * 2 ** attempt));
+  }
+}
+
+// The view shows only the "couldn't load" notice (not a real chat)
+const isLoadError = (messages: ChatMessage[]) => messages.length === 1 && !!messages[0].isError && messages[0].id.startsWith('err-');
+
 function errorMessage(id: string, text: string): Partial<ChatMessage> {
   return { id, content: `⚠️ ${text}`, isError: true };
 }
@@ -122,6 +167,11 @@ function LeogixApp() {
   const [isNewProjectOpen, setIsNewProjectOpen] = useState(false);
   const [projectRefreshKey, setProjectRefreshKey] = useState(0);
   const closeNewProject = useCallback(() => setIsNewProjectOpen(false), []);
+  // Library: everything Leo has created (shown instead of the chat)
+  const [isLibraryOpen, setIsLibraryOpen] = useState(false);
+  // Only one video plays at a time; the layout stays above the on-screen keyboard on tablets
+  useSinglePlayingMedia();
+  useKeyboardAwareHeight();
 
   // Artifact Canvas state
   const [activeArtifact, setActiveArtifact] = useState<CodeArtifact | null>(null);
@@ -191,7 +241,7 @@ function LeogixApp() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch('/api/conversations', { headers: authHeaders });
+        const res = await fetchWithRetry('/api/conversations', { headers: authHeaders }, 4);
         if (res.status === 401) {
           logout();
           return;
@@ -234,11 +284,18 @@ function LeogixApp() {
     async (conversationId: string, opts: { silent?: boolean } = {}) => {
       const requestId = ++loadRequestRef.current;
       try {
-        const res = await fetch(`/api/conversations/${encodeURIComponent(conversationId)}`, {
+        const res = await fetchWithRetry(`/api/conversations/${encodeURIComponent(conversationId)}`, {
           headers: authHeaders,
         });
         if (res.status === 401) {
           logout();
+          return;
+        }
+        if (res.status === 404) {
+          if (requestId !== loadRequestRef.current) return;
+          conversationCacheRef.current.delete(conversationId);
+          setActiveSessionId('');
+          setChatMessages([]);
           return;
         }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -267,9 +324,10 @@ function LeogixApp() {
     
         console.error('Error loading conversation messages:', err);
         if (requestId === loadRequestRef.current && !opts.silent) {
+          conversationCacheRef.current.delete(conversationId);
           setChatMessages([
             {
-              ...(errorMessage(`err-${Date.now()}`, 'Could not load this conversation. Please try again.') as ChatMessage),
+              ...(errorMessage(`err-${Date.now()}`, "Couldn't load this chat right now. It is saved: click it in the sidebar to try again.") as ChatMessage),
               role: 'assistant',
               timestamp: formatTime(),
             },
@@ -284,7 +342,7 @@ function LeogixApp() {
 
   // Keep the cache in step with what's on screen (new messages, finished answers)
   useEffect(() => {
-    if (activeSessionId && !isLoading && !isConversationLoading) {
+    if (activeSessionId && !isLoading && !isConversationLoading && !isLoadError(chatMessages)) {
       conversationCacheRef.current.set(activeSessionId, chatMessages);
     }
   }, [activeSessionId, chatMessages, isLoading, isConversationLoading]);
@@ -577,12 +635,20 @@ function LeogixApp() {
   const handleNewSession = () => {
     resetToNewChat();
     setActiveProjectId(null);
+    setIsLibraryOpen(false);
+  };
+
+  const handleOpenLibrary = () => {
+    resetToNewChat();
+    setActiveProjectId(null);
+    setIsLibraryOpen(true);
   };
 
   // Opens a project's page (instructions, files, chats); typing there starts a chat in it
   const handleSelectProject = (id: string) => {
     resetToNewChat();
     setActiveProjectId(id);
+    setIsLibraryOpen(false);
   };
 
   const handleProjectChanged = (patch: Partial<Project> & { id: string }) => {
@@ -689,7 +755,8 @@ function LeogixApp() {
   };
 
   const handleSelectSession = (id: string) => {
-    if (id === activeSessionId) return;
+    setIsLibraryOpen(false);
+    if (id === activeSessionId && !isLoadError(chatMessages)) return;
     stopStreaming();
     setActiveSessionId(id);
     // Show the chat immediately if we've opened it before (refresh quietly in the background);
@@ -758,7 +825,37 @@ function LeogixApp() {
     void refreshUsage();
   }, [refreshUsage]);
 
-  const activeProject = activeProjectId ? projects.find((p) => p.id === activeProjectId) : undefined;
+  // The open chat's own project (it may load after the chat, e.g. a chat opened from its URL)
+  const activeSession = activeSessionId ? sessions.find((s) => s.id === activeSessionId) : undefined;
+  const shownProjectId = activeSession ? (activeSession.projectId ?? null) : activeProjectId;
+  const activeProject = shownProjectId ? projects.find((p) => p.id === shownProjectId) : undefined;
+
+  // Keep the URL in step with what is open (signed-in users; guests have nothing saved to link to)
+  const currentUrl = routeUrl(
+    isLibraryOpen ? { library: true } : activeSessionId ? { chat: activeSessionId } : activeProjectId ? { project: activeProjectId } : {},
+  );
+  const routeReadyRef = useRef(false);
+  useEffect(() => {
+    if (!userId || !routeReadyRef.current) return;
+    if (window.location.pathname + window.location.search !== currentUrl) window.history.pushState(null, '', currentUrl);
+  }, [currentUrl, userId]);
+
+  // Opens what a URL points to: on page load, and on the browser's back / forward buttons
+  const openRoute = useEffectEvent((route: Route) => {
+    if (route.chat) handleSelectSession(route.chat);
+    else if (route.project) handleSelectProject(route.project);
+    else if (route.library) handleOpenLibrary();
+    else if (activeSessionId || activeProjectId || isLibraryOpen) handleNewSession();
+  });
+  useEffect(() => {
+    if (!userId) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from the URL (an external system) once on load
+    openRoute(readRoute(window.location.search));
+    routeReadyRef.current = true;
+    const onPopState = () => openRoute(readRoute(window.location.search));
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [userId]);
   const activeChatTitle = sessions.find((s) => s.id === activeSessionId)?.title;
 
   // Code or documents in this chat that the canvas can open
@@ -768,7 +865,7 @@ function LeogixApp() {
   useEffect(() => stopStreaming, [stopStreaming]);
 
   return (
-    <div className="flex h-dvh w-full bg-white dark:bg-[#18181b] text-zinc-900 dark:text-zinc-100 overflow-hidden font-sans transition-colors duration-200">
+    <div className="flex h-[var(--app-height,100dvh)] w-full bg-white dark:bg-[#18181b] text-zinc-900 dark:text-zinc-100 overflow-hidden font-sans transition-colors duration-200">
       {/* 1. Collapsible Minimal Sidebar with User Auth */}
       <Sidebar
         currentMode={currentMode}
@@ -804,7 +901,7 @@ function LeogixApp() {
         theme={theme}
         onToggleTheme={toggleTheme}
         projects={projects}
-        activeProjectId={activeProjectId}
+        activeProjectId={isLibraryOpen ? null : shownProjectId}
         onSelectProject={(id) => {
           handleSelectProject(id);
           closeMobileSidebar();
@@ -814,6 +911,11 @@ function LeogixApp() {
           setIsNewProjectOpen(true);
         }}
         onMoveToProject={handleMoveToProject}
+        isLibraryOpen={isLibraryOpen}
+        onOpenLibrary={() => {
+          handleOpenLibrary();
+          closeMobileSidebar();
+        }}
         onUpgrade={
           upgradeHandler &&
           (() => {
@@ -831,7 +933,7 @@ function LeogixApp() {
           isArtifactPanelOpen={isArtifactPanelOpen}
           onToggleArtifactPanel={() => setIsArtifactPanelOpen(!isArtifactPanelOpen)}
           hasArtifacts={hasCanvasItems}
-          chatTitle={activeProject ? (activeChatTitle ? `${activeProject.name} › ${activeChatTitle}` : activeProject.name) : activeChatTitle}
+          chatTitle={isLibraryOpen ? 'Library' : activeProject ? (activeChatTitle ? `${activeProject.name} › ${activeChatTitle}` : activeProject.name) : activeChatTitle}
           onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
           onOpenSettings={() => setIsSettingsOpen(true)}
           theme={theme}
@@ -846,6 +948,9 @@ function LeogixApp() {
 
         {/* 3. Center Workspace */}
         <main className="flex-1 flex overflow-hidden relative">
+          {isLibraryOpen ? (
+            <LibraryView onOpenChat={handleSelectSession} />
+          ) : (
           <ChatWorkspace
             messages={chatMessages}
             onSendMessage={handleSendMessage}
@@ -877,6 +982,7 @@ function LeogixApp() {
             }
             inputPlaceholder={activeProject && !activeSessionId ? `New chat in ${activeProject.name}…` : undefined}
           />
+          )}
         </main>
       </div>
 
