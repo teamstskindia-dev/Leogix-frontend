@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 
 export interface AuthUser {
   id: string;
@@ -117,10 +117,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {}
   }, [loadSession]);
 
-  // Before the first paint: show who was signed in last time while the session is being checked
-  useLayoutEffect(() => {
+  // Restore user hint on initial client mount while the session is being checked
+  useEffect(() => {
     const hint = readUserHint();
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from localStorage before paint
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from localStorage on mount
     if (hint) setUser(hint);
   }, []);
 
