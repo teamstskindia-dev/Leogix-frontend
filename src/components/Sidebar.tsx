@@ -21,6 +21,7 @@ import {
   Folder,
   FolderPlus,
   FolderMinus,
+  Images,
 } from 'lucide-react';
 import { AppMode, DATE_GROUPS, Project, Session } from '@/types';
 import { useAuth } from '@/context/AuthContext';
@@ -61,6 +62,9 @@ interface SidebarProps {
   onSelectProject?: (id: string) => void;
   onNewProject?: () => void;
   onMoveToProject?: (sessionId: string, projectId: string | null) => void;
+  // Library: everything Leo has created (signed-in users only)
+  isLibraryOpen?: boolean;
+  onOpenLibrary?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -85,6 +89,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectProject,
   onNewProject,
   onMoveToProject,
+  isLibraryOpen = false,
+  onOpenLibrary,
 }) => {
   // While the session is still being checked (and nobody was remembered), show neither the
   // signed-in profile nor the guest "Log in" prompts, so a signed-in user never sees them flash
@@ -95,6 +101,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [searchDays, setSearchDays] = useState<number | null>(null);
   // 2+ characters: search titles and everything said in the user's chats on the server
   const search = useChatSearch(searchQuery, searchDays, !!user);
+  // Instant results while the server searches: chats (projects included) whose title has every word
+  const searchWords = searchQuery.toLowerCase().split(/\s+/).filter(Boolean);
+  const titleMatches: ChatSearchResult[] = search.isSearching
+    ? sessions
+        .filter((s) => searchWords.every((w) => s.title.toLowerCase().includes(w)))
+        .slice(0, 30)
+        .map((s) => ({ id: s.id, title: s.title, updatedAt: '', snippet: '' }))
+    : [];
 
   // Phones: Escape closes the open drawer
   const drawerOpen = isMobile && mobileOpen;
@@ -196,6 +210,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </kbd>
             </button>
 
+            {user && onOpenLibrary && (
+              <button
+                onClick={onOpenLibrary}
+                aria-current={isLibraryOpen ? 'page' : undefined}
+                className={`w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm transition-colors ${
+                  isLibraryOpen
+                    ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-medium'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/50 hover:text-zinc-900 dark:hover:text-zinc-200'
+                }`}
+              >
+                <Images className="w-4 h-4 shrink-0" />
+                <span>Library</span>
+              </button>
+            )}
+
             {/* Quick Filter Search */}
             <div className="relative">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-zinc-500" />
@@ -295,7 +324,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {search.active ? (
               <SearchResults
                 query={searchQuery}
-                results={search.results}
+                results={search.isSearching ? titleMatches : search.results}
                 isSearching={search.isSearching}
                 failed={search.failed}
                 activeSessionId={activeSessionId}
@@ -798,7 +827,7 @@ const SearchResults: React.FC<{
   return (
     <div>
       <div className="text-xs font-semibold text-gray-500 dark:text-zinc-400 px-2.5 mb-1.5">
-        {isSearching ? 'Searching…' : `${results.length} ${results.length === 1 ? 'chat' : 'chats'}`}
+        {isSearching ? 'Searching messages…' : `${results.length} ${results.length === 1 ? 'chat' : 'chats'}`}
       </div>
       <div className="space-y-0.5">
         {results.map((r) => (
@@ -815,7 +844,7 @@ const SearchResults: React.FC<{
               <span className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
                 <Highlight text={r.title} query={query} />
               </span>
-              <span className="shrink-0 text-[10px] text-gray-400 dark:text-zinc-500">{searchDateLabel(r.updatedAt)}</span>
+              {r.updatedAt && <span className="shrink-0 text-[10px] text-gray-400 dark:text-zinc-500">{searchDateLabel(r.updatedAt)}</span>}
             </span>
             {r.snippet && (
               <span className="mt-0.5 block text-xs leading-snug text-gray-500 dark:text-zinc-400 line-clamp-2 break-words">

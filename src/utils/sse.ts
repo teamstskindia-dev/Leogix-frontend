@@ -39,6 +39,9 @@ export async function* readSSE<T = Record<string, unknown>>(
     const tail = parseEvent(buffer + decoder.decode());
     if (tail) yield tail;
   } finally {
+    try {
+      await reader.cancel();
+    } catch {}
     reader.releaseLock();
   }
 }

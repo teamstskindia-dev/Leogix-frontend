@@ -18,6 +18,8 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  // Android: the on-screen keyboard shrinks the page, so the message box stays above it
+  interactiveWidget: "resizes-content",
 };
 
 export const metadata: Metadata = {
