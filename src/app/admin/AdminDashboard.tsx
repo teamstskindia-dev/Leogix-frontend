@@ -8,17 +8,26 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Bot,
+  Check,
   CircleDollarSign,
   Coins,
+  Copy,
   Cpu,
+  Download,
+  Eye,
+  Film,
   Globe,
+  Image as ImageIcon,
   Inbox,
   LayoutDashboard,
   Menu,
+  Pause,
+  Play,
   RefreshCw,
   ScrollText,
   Search,
   ShieldCheck,
+  Sparkles,
   Users,
   X,
 } from 'lucide-react';
@@ -79,13 +88,35 @@ interface RequestRow {
   prompt: string | null;
 }
 
-type Section = 'overview' | 'users' | 'models' | 'requests';
+interface MediaItem {
+  id: string;
+  name: string;
+  kind: 'image' | 'video' | 'gif';
+  mimeType: string;
+  size: number;
+  prompt: string | null;
+  createdAt: string;
+  user: { id: string; email: string; name: string | null; avatarUrl: string | null } | null;
+  conversationId: string | null;
+  conversationTitle: string | null;
+}
+
+interface MediaStats {
+  total: number;
+  images: number;
+  videos: number;
+  gifs: number;
+  creators: number;
+}
+
+type Section = 'overview' | 'users' | 'media' | 'models' | 'requests';
 // Who the request list is narrowed to: a user, all guests, or everyone
 type RequestScope = { id: string; label: string } | null;
 
 const NAV: { id: Section; label: string; icon: React.ElementType; hint: string }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard, hint: 'Spend, usage and activity at a glance' },
   { id: 'users', label: 'Users', icon: Users, hint: 'Every account with its spend and the models it used' },
+  { id: 'media', label: 'Generated media', icon: Sparkles, hint: 'All images, videos and GIFs generated across all users' },
   { id: 'models', label: 'Models', icon: Cpu, hint: 'Which AI models answered and what each one cost' },
   { id: 'requests', label: 'Prompts & charges', icon: ScrollText, hint: 'Every AI answer: prompt, model, tokens and charge' },
 ];
@@ -205,6 +236,343 @@ function Empty({ text, cols }: { text: string; cols: number }) {
   );
 }
 
+const formatBytes = (bytes: number) => {
+  if (!bytes) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+function MediaCard({
+  item,
+  onPreview,
+  onCopyPrompt,
+  onDownload,
+  onUserClick,
+  copied,
+}: {
+  item: MediaItem;
+  onPreview: (item: MediaItem) => void;
+  onCopyPrompt: (prompt: string | null, id: string) => void;
+  onDownload: (item: MediaItem) => void;
+  onUserClick: (user: { id: string; label: string }) => void;
+  copied: boolean;
+}) {
+  const [isPlaying, setIsPlaying] = useState(false);
+  const videoRef = React.useRef<HTMLVideoElement>(null);
+
+  const isVideo = item.kind === 'video';
+  const isGif = item.kind === 'gif';
+
+  return (
+    <div className="group flex flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xs transition-all duration-200 hover:border-zinc-300 hover:shadow-md dark:border-zinc-800 dark:bg-[#18181b] dark:hover:border-zinc-700">
+      {/* Media Viewport */}
+      <div
+        className="relative aspect-4/3 w-full cursor-pointer overflow-hidden bg-zinc-950"
+        onClick={() => onPreview(item)}
+        onMouseEnter={() => {
+          if (isVideo && videoRef.current) {
+            videoRef.current.play().catch(() => {});
+            setIsPlaying(true);
+          }
+        }}
+        onMouseLeave={() => {
+          if (isVideo && videoRef.current) {
+            videoRef.current.pause();
+            setIsPlaying(false);
+          }
+        }}
+      >
+        {isVideo ? (
+          <video
+            ref={videoRef}
+            src={`/api/admin/media/${item.id}/content`}
+            muted
+            loop
+            playsInline
+            preload="metadata"
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+          />
+        ) : (
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img
+            src={`/api/admin/media/${item.id}/content`}
+            alt={item.prompt || item.name}
+            loading="lazy"
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+          />
+        )}
+
+        {/* Kind badge */}
+        <span
+          className={`absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-md shadow-xs ${
+            isVideo
+              ? 'bg-violet-600/90'
+              : isGif
+                ? 'bg-emerald-600/90'
+                : 'bg-sky-600/90'
+          }`}
+        >
+          {isVideo ? <Film className="h-2.5 w-2.5" /> : isGif ? <Sparkles className="h-2.5 w-2.5" /> : <ImageIcon className="h-2.5 w-2.5" />}
+          {isVideo ? 'VIDEO' : isGif ? 'GIF' : 'IMAGE'}
+        </span>
+
+        {/* Video play/pause indicator */}
+        {isVideo && (
+          <div className="absolute bottom-2.5 right-2.5 flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white backdrop-blur-xs transition-transform group-hover:scale-110">
+            {isPlaying ? <Pause className="h-3 w-3" /> : <Play className="ml-0.5 h-3 w-3 fill-current" />}
+          </div>
+        )}
+
+        {/* Hover quick action overlay */}
+        <div className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 backdrop-blur-[2px] transition-opacity duration-200 group-hover:opacity-100">
+          <span className="flex items-center gap-1.5 rounded-xl bg-white/95 px-3 py-1.5 text-xs font-semibold text-zinc-900 shadow-lg transition-transform group-hover:scale-105 dark:bg-zinc-900/95 dark:text-zinc-50">
+            <Eye className="h-3.5 w-3.5" /> Preview & Details
+          </span>
+        </div>
+      </div>
+
+      {/* Card Body */}
+      <div className="flex flex-1 flex-col justify-between p-3.5 space-y-2.5">
+        {/* Creator Info */}
+        <div className="flex items-center justify-between gap-2">
+          {item.user ? (
+            <button
+              onClick={() => onUserClick({ id: item.user!.id, label: item.user!.email })}
+              className="flex min-w-0 items-center gap-2 text-left hover:opacity-80 transition-opacity"
+              title={`Filter media by ${item.user.email}`}
+            >
+              <Avatar name={item.user.name} email={item.user.email} size="h-6 w-6 text-[10px]" />
+              <div className="min-w-0">
+                <span className="truncate block text-xs font-semibold text-zinc-900 dark:text-zinc-100 hover:text-orange-600 dark:hover:text-orange-400">
+                  {item.user.name || item.user.email.split('@')[0]}
+                </span>
+              </div>
+            </button>
+          ) : (
+            <span className="text-xs text-zinc-500">Deleted user</span>
+          )}
+          <span className="shrink-0 text-[10px] tabular-nums text-zinc-400">
+            {date(item.createdAt)}
+          </span>
+        </div>
+
+        {/* Prompt snippet */}
+        <div className="relative rounded-xl bg-zinc-50 p-2.5 text-xs dark:bg-zinc-900/70 border border-zinc-100 dark:border-zinc-800">
+          <p className="line-clamp-2 text-zinc-700 dark:text-zinc-300 leading-relaxed font-sans" title={item.prompt || 'No prompt stored'}>
+            {item.prompt ? `"${item.prompt}"` : <span className="italic text-zinc-400">No prompt recorded</span>}
+          </p>
+          {item.prompt && (
+            <div className="mt-1.5 flex items-center justify-between border-t border-zinc-200/60 pt-1.5 dark:border-zinc-800">
+              <span className="text-[10px] text-zinc-400">Original Prompt</span>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCopyPrompt(item.prompt, item.id);
+                }}
+                className="inline-flex items-center gap-1 text-[10px] font-medium text-orange-600 hover:text-orange-700 dark:text-orange-400"
+              >
+                {copied ? (
+                  <>
+                    <Check className="h-3 w-3 text-emerald-500" /> Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3 w-3" /> Copy
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Footer info: chat name & file size & download */}
+        <div className="flex items-center justify-between pt-1 border-t border-zinc-100 dark:border-zinc-800/80 text-[11px] text-zinc-500">
+          <span className="truncate max-w-[130px]" title={item.conversationTitle || 'Chat conversation'}>
+            {item.conversationTitle ? `💬 ${item.conversationTitle}` : 'Direct chat'}
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="tabular-nums font-mono text-[10px] text-zinc-400">{formatBytes(item.size)}</span>
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onDownload(item);
+              }}
+              title="Download file"
+              className="rounded-md p-1 hover:bg-zinc-100 text-zinc-500 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 transition-colors"
+            >
+              <Download className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MediaLightboxModal({
+  item,
+  onClose,
+  onCopyPrompt,
+  onDownload,
+  onUserClick,
+  copied,
+}: {
+  item: MediaItem;
+  onClose: () => void;
+  onCopyPrompt: (prompt: string | null, id: string) => void;
+  onDownload: (item: MediaItem) => void;
+  onUserClick: (user: { id: string; label: string }) => void;
+  copied: boolean;
+}) {
+  const isVideo = item.kind === 'video';
+  const isGif = item.kind === 'gif';
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-6 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="relative flex flex-col lg:flex-row w-full max-w-5xl max-h-[92vh] overflow-hidden rounded-3xl bg-white shadow-2xl dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Media Player Container */}
+        <div className="flex flex-1 items-center justify-center bg-zinc-950 p-2 sm:p-4 min-h-[300px] lg:min-h-[500px]">
+          {isVideo ? (
+            <video
+              src={`/api/admin/media/${item.id}/content`}
+              controls
+              autoPlay
+              playsInline
+              className="max-h-[75vh] w-full rounded-xl object-contain shadow-md"
+            />
+          ) : (
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img
+              src={`/api/admin/media/${item.id}/content`}
+              alt={item.prompt || item.name}
+              className="max-h-[75vh] w-full rounded-xl object-contain shadow-md"
+            />
+          )}
+        </div>
+
+        {/* Sidebar info */}
+        <div className="flex w-full lg:w-96 flex-col justify-between border-t lg:border-t-0 lg:border-l border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 sm:p-6 overflow-y-auto">
+          <div className="space-y-5">
+            {/* Header / Type badge & Close */}
+            <div className="flex items-center justify-between">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold text-white ${
+                  isVideo
+                    ? 'bg-violet-600'
+                    : isGif
+                      ? 'bg-emerald-600'
+                      : 'bg-sky-600'
+                }`}
+              >
+                {isVideo ? <Film className="h-3 w-3" /> : isGif ? <Sparkles className="h-3 w-3" /> : <ImageIcon className="h-3 w-3" />}
+                {isVideo ? 'Generated Video' : isGif ? 'Generated GIF' : 'Generated Image'}
+              </span>
+              <button
+                onClick={onClose}
+                className="rounded-full p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* User Attribution */}
+            <div className="rounded-2xl border border-zinc-200 bg-zinc-50/70 p-3.5 dark:border-zinc-800 dark:bg-zinc-900/50">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">Created By</div>
+              {item.user ? (
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Avatar name={item.user.name} email={item.user.email} size="h-9 w-9 text-xs" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                        {item.user.name || item.user.email}
+                      </div>
+                      <div className="text-[11px] text-zinc-500 truncate">{item.user.email}</div>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      onUserClick({ id: item.user!.id, label: item.user!.email });
+                      onClose();
+                    }}
+                    className="shrink-0 text-xs font-medium text-orange-600 hover:underline dark:text-orange-400"
+                  >
+                    All media →
+                  </button>
+                </div>
+              ) : (
+                <div className="text-xs text-zinc-500">Deleted user account</div>
+              )}
+            </div>
+
+            {/* Prompt */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">Generation Prompt</span>
+                {item.prompt && (
+                  <button
+                    onClick={() => onCopyPrompt(item.prompt, item.id)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-orange-600 hover:text-orange-700 dark:text-orange-400"
+                  >
+                    {copied ? <><Check className="h-3 w-3 text-emerald-500" /> Copied</> : <><Copy className="h-3 w-3" /> Copy prompt</>}
+                  </button>
+                )}
+              </div>
+              <div className="max-h-48 overflow-y-auto rounded-2xl border border-zinc-200 bg-zinc-50 p-3 text-xs leading-relaxed text-zinc-800 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200">
+                {item.prompt || <span className="italic text-zinc-400">No prompt recorded</span>}
+              </div>
+            </div>
+
+            {/* File metadata */}
+            <div className="space-y-2 rounded-2xl border border-zinc-100 bg-zinc-50/50 p-3 text-xs dark:border-zinc-800/80 dark:bg-zinc-900/30">
+              <div className="flex justify-between">
+                <span className="text-zinc-500">Created:</span>
+                <span className="font-medium text-zinc-800 dark:text-zinc-200">{dateTime(item.createdAt)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-zinc-500">File size:</span>
+                <span className="font-mono text-zinc-800 dark:text-zinc-200">{formatBytes(item.size)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-zinc-500">Format:</span>
+                <span className="font-mono text-zinc-800 dark:text-zinc-200">{item.mimeType}</span>
+              </div>
+              {item.conversationTitle && (
+                <div className="flex justify-between">
+                  <span className="text-zinc-500">Chat:</span>
+                  <span className="font-medium truncate max-w-[170px] text-zinc-800 dark:text-zinc-200">{item.conversationTitle}</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Action button */}
+          <div className="mt-6 pt-4 border-t border-zinc-100 dark:border-zinc-800 flex gap-2">
+            <button
+              onClick={() => onDownload(item)}
+              className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-orange-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-orange-500 active:bg-orange-700 transition-colors"
+            >
+              <Download className="h-4 w-4" /> Download media
+            </button>
+            <button
+              onClick={onClose}
+              className="rounded-xl border border-zinc-200 px-4 py-2.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 transition-colors"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ---------- Page ----------
 
 export function AdminDashboard() {
@@ -215,6 +583,20 @@ export function AdminDashboard() {
   const [nextBefore, setNextBefore] = useState<string | null>(null);
   const [scope, setScope] = useState<RequestScope>(null);
   const [userFilter, setUserFilter] = useState('');
+
+  // Media tracking states
+  const [mediaItems, setMediaItems] = useState<MediaItem[]>([]);
+  const [mediaStats, setMediaStats] = useState<MediaStats | null>(null);
+  const [mediaNextBefore, setMediaNextBefore] = useState<string | null>(null);
+  const [mediaKind, setMediaKind] = useState<'all' | 'image' | 'video' | 'gif'>('all');
+  const [mediaDays, setMediaDays] = useState<number>(0); // 0 = all-time (default)
+  const [mediaSearch, setMediaSearch] = useState('');
+  const [mediaUserScope, setMediaUserScope] = useState<RequestScope>(null);
+  const [mediaLoading, setMediaLoading] = useState(false);
+  const [mediaLoadingMore, setMediaLoadingMore] = useState(false);
+  const [previewItem, setPreviewItem] = useState<MediaItem | null>(null);
+  const [copiedPromptId, setCopiedPromptId] = useState<string | null>(null);
+
   // Who is signed in, for the header (shared session: no extra request, no flash when coming back)
   const { user: me } = useAuth();
   const [loading, setLoading] = useState(true);
@@ -233,32 +615,82 @@ export function AdminDashboard() {
     [days, scope],
   );
 
+  const mediaUrl = useCallback(
+    (before?: string) => {
+      const params = new URLSearchParams({ limit: '24' });
+      if (mediaDays && mediaDays > 0) params.set('days', String(mediaDays));
+      if (mediaKind !== 'all') params.set('kind', mediaKind);
+      if (mediaUserScope) params.set('userId', mediaUserScope.id);
+      if (mediaSearch.trim()) params.set('search', mediaSearch.trim());
+      if (before) params.set('before', before);
+      return `/api/admin/media?${params}`;
+    },
+    [mediaDays, mediaKind, mediaUserScope, mediaSearch],
+  );
+
+  const loadMedia = useCallback(async () => {
+    setMediaLoading(true);
+    try {
+      const res = await getJson<{ items: MediaItem[]; stats: MediaStats; nextBefore: string | null }>(mediaUrl());
+      if (res.data) {
+        setMediaItems(res.data.items);
+        setMediaStats(res.data.stats);
+        setMediaNextBefore(res.data.nextBefore);
+      }
+    } catch {
+      // quiet catch
+    } finally {
+      setMediaLoading(false);
+    }
+  }, [mediaUrl]);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [ov, rq] = await Promise.all([
+      const [ov, rq, md] = await Promise.all([
         getJson<Overview>(`/api/admin/overview?days=${days}`),
         getJson<{ requests: RequestRow[]; nextBefore: string | null }>(requestsUrl()),
+        getJson<{ items: MediaItem[]; stats: MediaStats; nextBefore: string | null }>(mediaUrl()),
       ]);
-      if (ov.status === 401 || rq.status === 401) return setDenied('login');
-      if (ov.status === 403 || rq.status === 403) return setDenied('forbidden');
+      if (ov.status === 401 || rq.status === 401 || md.status === 401) return setDenied('login');
+      if (ov.status === 403 || rq.status === 403 || md.status === 403) return setDenied('forbidden');
       if (!ov.data || !rq.data) return setError(ov.error || rq.error || 'Could not load the dashboard.');
       setDenied(null);
       setOverview(ov.data);
       setRequests(rq.data.requests);
       setNextBefore(rq.data.nextBefore);
+      if (md.data) {
+        setMediaItems(md.data.items);
+        setMediaStats(md.data.stats);
+        setMediaNextBefore(md.data.nextBefore);
+      }
     } catch {
       setError('Could not reach the server. Please try again.');
     } finally {
       setLoading(false);
     }
-  }, [days, requestsUrl]);
+  }, [days, requestsUrl, mediaUrl]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loading data for the selected range / user
     void load();
   }, [load]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- load media on filter or section change
+    if (section === 'media') {
+      void loadMedia();
+    }
+  }, [section, loadMedia]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPreviewItem(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const loadMore = async () => {
     if (!nextBefore) return;
@@ -274,6 +706,20 @@ export function AdminDashboard() {
     }
   };
 
+  const loadMoreMedia = async () => {
+    if (!mediaNextBefore || mediaLoadingMore) return;
+    setMediaLoadingMore(true);
+    try {
+      const res = await getJson<{ items: MediaItem[]; stats: MediaStats; nextBefore: string | null }>(mediaUrl(mediaNextBefore));
+      if (res.data) {
+        setMediaItems((prev) => [...prev, ...res.data!.items]);
+        setMediaNextBefore(res.data.nextBefore);
+      }
+    } finally {
+      setMediaLoadingMore(false);
+    }
+  };
+
   const go = (next: Section) => {
     setSection(next);
     setNavOpen(false);
@@ -282,6 +728,27 @@ export function AdminDashboard() {
   const showRequestsFor = (next: RequestScope) => {
     setScope(next);
     go('requests');
+  };
+
+  const showMediaFor = (next: RequestScope) => {
+    setMediaUserScope(next);
+    go('media');
+  };
+
+  const copyPrompt = (text: string | null, id: string) => {
+    if (!text) return;
+    void navigator.clipboard.writeText(text);
+    setCopiedPromptId(id);
+    setTimeout(() => setCopiedPromptId(null), 2000);
+  };
+
+  const downloadMedia = (item: MediaItem) => {
+    const link = document.createElement('a');
+    link.href = `/api/admin/media/${item.id}/content`;
+    link.download = item.name || `leo-media-${item.id}.${item.kind === 'video' ? 'mp4' : item.kind === 'gif' ? 'gif' : 'png'}`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   if (denied) {
@@ -374,14 +841,23 @@ export function AdminDashboard() {
             <td className={td}>{dateTime(u.lastActiveAt)}</td>
             <td className={td}>{date(u.createdAt)}</td>
             <td className={td}>
-              {u.requests > 0 && (
+              <div className="flex items-center gap-3">
+                {u.requests > 0 && (
+                  <button
+                    onClick={() => showRequestsFor({ id: u.id, label: u.email })}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-orange-600 hover:underline dark:text-orange-400"
+                  >
+                    Prompts <ArrowUpRight className="h-3 w-3" />
+                  </button>
+                )}
                 <button
-                  onClick={() => showRequestsFor({ id: u.id, label: u.email })}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-orange-600 hover:underline dark:text-orange-400"
+                  onClick={() => showMediaFor({ id: u.id, label: u.email })}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-violet-600 hover:underline dark:text-violet-400"
+                  title="View images & videos created by this user"
                 >
-                  View prompts <ArrowUpRight className="h-3 w-3" />
+                  Media <Sparkles className="h-3 w-3" />
                 </button>
-              )}
+              </div>
             </td>
           </tr>
         ))}
@@ -638,6 +1114,49 @@ export function AdminDashboard() {
       <Panel title="Latest prompts" subtitle="The most recent AI answers and what each one cost" right={viewAll('requests')}>
         {requestsTable(requests.slice(0, 8))}
       </Panel>
+
+      {/* Recent Generated Media Preview */}
+      {mediaItems.length > 0 && (
+        <Panel
+          title="Recent generated media"
+          subtitle="Latest images and videos created by users"
+          right={viewAll('media')}
+          flush={false}
+        >
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+            {mediaItems.slice(0, 6).map((item) => (
+              <div
+                key={item.id}
+                onClick={() => setPreviewItem(item)}
+                className="group relative aspect-square rounded-xl overflow-hidden bg-zinc-950 cursor-pointer border border-zinc-200 dark:border-zinc-800"
+              >
+                {item.kind === 'video' ? (
+                  <video
+                    src={`/api/admin/media/${item.id}/content`}
+                    muted
+                    preload="metadata"
+                    className="h-full w-full object-cover group-hover:scale-105 transition-transform"
+                  />
+                ) : (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={`/api/admin/media/${item.id}/content`}
+                    alt={item.prompt || item.name}
+                    loading="lazy"
+                    className="h-full w-full object-cover group-hover:scale-105 transition-transform"
+                  />
+                )}
+                <span className="absolute top-1.5 left-1.5 rounded px-1 py-0.5 text-[9px] font-bold text-white bg-black/60 backdrop-blur-xs">
+                  {item.kind.toUpperCase()}
+                </span>
+                <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                  <Eye className="h-4 w-4 text-white" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </Panel>
+      )}
     </div>
   );
 
@@ -700,6 +1219,205 @@ export function AdminDashboard() {
     </div>
   );
 
+  const mediaSection = (
+    <div className="space-y-6">
+      {/* Top Stat Cards */}
+      {mediaStats && (
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
+          <StatCard
+            label="Total generated"
+            value={num(mediaStats.total)}
+            hint={mediaDays === 0 ? 'All-time history' : `Last ${mediaDays} days`}
+            icon={Sparkles}
+            tone="bg-orange-100 text-orange-600 dark:bg-orange-950/60 dark:text-orange-400"
+          />
+          <StatCard
+            label="Images"
+            value={num(mediaStats.images)}
+            hint="Generated pictures"
+            icon={ImageIcon}
+            tone="bg-sky-100 text-sky-600 dark:bg-sky-950/60 dark:text-sky-400"
+          />
+          <StatCard
+            label="Videos"
+            value={num(mediaStats.videos)}
+            hint="AI video clips"
+            icon={Film}
+            tone="bg-violet-100 text-violet-600 dark:bg-violet-950/60 dark:text-violet-400"
+          />
+          <StatCard
+            label="GIFs"
+            value={num(mediaStats.gifs)}
+            hint="Looping clips"
+            icon={Activity}
+            tone="bg-emerald-100 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400"
+          />
+          <StatCard
+            label="Active creators"
+            value={num(mediaStats.creators)}
+            hint="Users creating media"
+            icon={Users}
+            tone="bg-pink-100 text-pink-600 dark:bg-pink-950/60 dark:text-pink-400"
+          />
+        </div>
+      )}
+
+      {/* Main Panel */}
+      <Panel
+        title={`All generated media (${mediaStats?.total ?? mediaItems.length})`}
+        subtitle="Every image, video and GIF generated across users with original prompts and creator accounts"
+        right={
+          <div className="flex flex-wrap items-center gap-2.5">
+            {mediaUserScope && (
+              <button
+                onClick={() => setMediaUserScope(null)}
+                className="flex items-center gap-1.5 rounded-full bg-orange-50 py-1 pl-3 pr-2 text-xs font-medium text-orange-700 hover:bg-orange-100 dark:bg-orange-950/50 dark:text-orange-300"
+              >
+                User: {mediaUserScope.label}
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
+              <input
+                value={mediaSearch}
+                onChange={(e) => setMediaSearch(e.target.value)}
+                placeholder="Search prompt or user"
+                className="w-52 max-w-full rounded-lg border border-zinc-200 bg-white py-1.5 pl-8 pr-3 text-xs outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-500/15 dark:border-zinc-700 dark:bg-zinc-900"
+              />
+            </div>
+            <button
+              onClick={() => void loadMedia()}
+              title="Refresh media"
+              className="rounded-lg border border-zinc-200 p-1.5 text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${mediaLoading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+        }
+        flush={false}
+      >
+        {/* Kind & Time Filters */}
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4 dark:border-zinc-800">
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                { id: 'all', label: 'All media', count: mediaStats?.total },
+                { id: 'image', label: 'Images', count: mediaStats?.images },
+                { id: 'video', label: 'Videos', count: mediaStats?.videos },
+                { id: 'gif', label: 'GIFs', count: mediaStats?.gifs },
+              ] as const
+            ).map((tab) => {
+              const active = mediaKind === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => setMediaKind(tab.id)}
+                  className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all ${
+                    active
+                      ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-xs'
+                      : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700'
+                  }`}
+                >
+                  {tab.label}
+                  {tab.count !== undefined && (
+                    <span
+                      className={`rounded-full px-1.5 py-px text-[10px] font-mono tabular-nums ${
+                        active ? 'bg-white/20 text-white dark:bg-black/20 dark:text-zinc-900' : 'text-zinc-400'
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 dark:border-zinc-700 dark:bg-zinc-900">
+            {[
+              { label: 'All time', val: 0 },
+              { label: '7D', val: 7 },
+              { label: '30D', val: 30 },
+              { label: '90D', val: 90 },
+              { label: '1Y', val: 365 },
+            ].map((d) => (
+              <button
+                key={d.val}
+                onClick={() => setMediaDays(d.val)}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                  mediaDays === d.val
+                    ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-700 dark:text-zinc-50'
+                    : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                }`}
+              >
+                {d.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Media Grid */}
+        {mediaLoading && !mediaItems.length ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="h-72 animate-pulse rounded-2xl border border-zinc-200 bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900" />
+            ))}
+          </div>
+        ) : mediaItems.length > 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
+            {mediaItems.map((item) => (
+              <MediaCard
+                key={item.id}
+                item={item}
+                onPreview={(it) => setPreviewItem(it)}
+                onCopyPrompt={(text, id) => copyPrompt(text, id)}
+                onDownload={(it) => downloadMedia(it)}
+                onUserClick={(u) => showMediaFor(u)}
+                copied={copiedPromptId === item.id}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="py-16 text-center text-sm text-zinc-500">
+            <Sparkles className="mx-auto mb-3 h-8 w-8 text-zinc-300 dark:text-zinc-600" />
+            <p className="font-semibold text-zinc-700 dark:text-zinc-300">No generated media found</p>
+            <p className="mt-1 text-xs text-zinc-400">
+              {mediaUserScope || mediaSearch || mediaKind !== 'all'
+                ? 'Try broadening your filters or clearing search.'
+                : 'Generated images and videos will appear here once users request them in chat.'}
+            </p>
+            {(mediaUserScope || mediaSearch || mediaKind !== 'all') && (
+              <button
+                onClick={() => {
+                  setMediaUserScope(null);
+                  setMediaSearch('');
+                  setMediaKind('all');
+                }}
+                className="mt-4 rounded-lg bg-zinc-100 dark:bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700"
+              >
+                Clear all filters
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Load more button */}
+        {mediaNextBefore && (
+          <div className="mt-8 text-center">
+            <button
+              onClick={() => void loadMoreMedia()}
+              disabled={mediaLoadingMore}
+              className="rounded-xl border border-zinc-200 bg-white px-5 py-2.5 text-xs font-semibold hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:bg-zinc-800 transition-colors shadow-xs"
+            >
+              {mediaLoadingMore ? 'Loading more media…' : 'Load more generated media'}
+            </button>
+          </div>
+        )}
+      </Panel>
+    </div>
+  );
+
   // ---------- Layout ----------
 
   const sidebar = (
@@ -735,6 +1453,7 @@ export function AdminDashboard() {
               <item.icon className="h-4 w-4" />
               {item.label}
               {item.id === 'users' && totals && <span className="ml-auto text-xs tabular-nums text-zinc-400">{totals.users}</span>}
+              {item.id === 'media' && mediaStats && <span className="ml-auto text-xs tabular-nums text-zinc-400">{mediaStats.total}</span>}
               {item.id === 'models' && overview && <span className="ml-auto text-xs tabular-nums text-zinc-400">{overview.byModel.length}</span>}
             </button>
           );
@@ -846,6 +1565,7 @@ export function AdminDashboard() {
               <>
                 {section === 'overview' && overviewSection}
                 {section === 'users' && usersSection}
+                {section === 'media' && mediaSection}
                 {section === 'models' && modelsSection}
                 {section === 'requests' && requestsSection}
               </>
@@ -857,6 +1577,18 @@ export function AdminDashboard() {
           </div>
         </main>
       </div>
+
+      {/* Lightbox / Preview Modal */}
+      {previewItem && (
+        <MediaLightboxModal
+          item={previewItem}
+          onClose={() => setPreviewItem(null)}
+          onCopyPrompt={(text, id) => copyPrompt(text, id)}
+          onDownload={(it) => downloadMedia(it)}
+          onUserClick={(u) => showMediaFor(u)}
+          copied={copiedPromptId === previewItem.id}
+        />
+      )}
     </div>
   );
 }
