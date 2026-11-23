@@ -28,12 +28,14 @@ import {
   Menu,
   Pause,
   Play,
+  Plus,
   Receipt,
   RefreshCw,
   ScrollText,
   Search,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Users,
   Wallet,
   X,
@@ -170,12 +172,15 @@ interface TransactionSummary {
   netFlowUsd: number;
   creditsCount: number;
   debitsCount: number;
-  openRouterTotalCredits?: number;
-  openRouterTotalUsage?: number;
-  openRouterBalance?: number;
+  openRouterTotalCredits?: number | null;
+  openRouterTotalUsage?: number | null;
+  openRouterBalance?: number | null;
   openRouterUsageMonthly?: number;
   openRouterUsageWeekly?: number;
   openRouterUsageDaily?: number;
+  // Recharges entered by admins (all time), compared with OpenRouter's own total bought
+  recordedRechargesUsd?: number;
+  recordedRechargesCount?: number;
 }
 
 type Section = 'overview' | 'wallet' | 'users' | 'media' | 'models' | 'requests';
@@ -319,6 +324,113 @@ function StatusBadge({ status, errorKind }: { status: string; errorKind: string 
     <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${tone}`} title={errorKind ?? undefined}>
       {status === 'aborted' ? 'stopped' : status}
     </span>
+  );
+}
+
+/**
+ * OpenRouter's API gives only the all-time total bought, never each top-up's date: admins copy each
+ * recharge from OpenRouter's Credits page here, and this shows whether the records add up to that total.
+ */
+function RechargePanel({ openRouterTotal, recordedUsd, recordedCount, onSaved }: {
+  openRouterTotal: number | null;
+  recordedUsd: number;
+  recordedCount: number;
+  onSaved: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [paidAt, setPaidAt] = useState('');
+  const [amount, setAmount] = useState('');
+  const [reference, setReference] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const missing = openRouterTotal === null ? null : Number((openRouterTotal - recordedUsd).toFixed(2));
+  const matches = missing !== null && Math.abs(missing) < 0.01;
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amountUsd = Number(amount);
+    if (!paidAt || !(amountUsd > 0)) return setError('Enter the date & time and the amount from OpenRouter.');
+    setSaving(true);
+    setError(null);
+    try {
+      // The datetime input is in the admin's own time zone, the same one OpenRouter's page shows
+      const res = await fetch('/api/admin/recharges', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amountUsd, paidAt: new Date(paidAt).toISOString(), reference: reference.trim() || undefined }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) return setError(body.error || 'Could not save the recharge.');
+      setPaidAt('');
+      setAmount('');
+      setReference('');
+      setOpen(false);
+      onSaved();
+    } catch {
+      setError('Could not reach the server. Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const input = 'rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100';
+  return (
+    <div className="mb-4 rounded-xl bg-sky-50 px-3 py-2.5 text-xs text-sky-900 dark:bg-sky-950/40 dark:text-sky-200">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <p className="flex items-start gap-1.5">
+          <Wallet className="mt-px h-3.5 w-3.5 shrink-0" />
+          <span>
+            {matches ? (
+              <>
+                <Check className="mr-0.5 inline h-3 w-3" /> Recharges match OpenRouter: {recordedCount} recorded, {usd(recordedUsd)} in total.
+              </>
+            ) : missing !== null && missing > 0 ? (
+              <>
+                {usd(missing)} of the {usd(openRouterTotal)} bought on OpenRouter isn&apos;t recorded here yet. Add each recharge from the{' '}
+                <a href="https://openrouter.ai/credits" target="_blank" rel="noreferrer" className="font-semibold underline">OpenRouter Credits page</a>{' '}
+                (OpenRouter&apos;s API doesn&apos;t give recharge dates).
+              </>
+            ) : missing !== null ? (
+              <>Recorded recharges ({usd(recordedUsd)}) are more than OpenRouter&apos;s total bought ({usd(openRouterTotal)}): check for a duplicate.</>
+            ) : (
+              <>Recharges are copied from the OpenRouter Credits page (OpenRouter&apos;s API doesn&apos;t give their dates). {recordedCount} recorded, {usd(recordedUsd)} in total.</>
+            )}
+          </span>
+        </p>
+        {!open && (
+          <button
+            onClick={() => setOpen(true)}
+            className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-700"
+          >
+            <Plus className="h-3 w-3" /> Add recharge
+          </button>
+        )}
+      </div>
+      {open && (
+        <form onSubmit={save} className="mt-2.5 flex flex-wrap items-end gap-2">
+          <label className="flex flex-col gap-1">
+            <span className="text-[10px] font-semibold uppercase text-sky-700 dark:text-sky-300">Date & time (as on OpenRouter)</span>
+            <input type="datetime-local" value={paidAt} onChange={(e) => setPaidAt(e.target.value)} className={input} required />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[10px] font-semibold uppercase text-sky-700 dark:text-sky-300">Amount (USD)</span>
+            <input type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className={`${input} w-24`} required />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[10px] font-semibold uppercase text-sky-700 dark:text-sky-300">Invoice / receipt (optional)</span>
+            <input value={reference} maxLength={100} onChange={(e) => setReference(e.target.value)} className={`${input} w-40`} />
+          </label>
+          <button type="submit" disabled={saving} className="rounded-lg bg-sky-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-sky-700 disabled:opacity-50">
+            {saving ? 'Saving…' : 'Save'}
+          </button>
+          <button type="button" onClick={() => { setOpen(false); setError(null); }} className="rounded-lg px-2 py-1.5 text-[11px] font-semibold text-sky-700 hover:underline dark:text-sky-300">
+            Cancel
+          </button>
+          {error && <span className="w-full text-[11px] font-medium text-rose-600 dark:text-rose-400">{error}</span>}
+        </form>
+      )}
+    </div>
   );
 }
 
@@ -1165,6 +1277,17 @@ export function AdminDashboard() {
     }
   };
 
+  const deleteRecharge = async (tx: TransactionItem) => {
+    if (!window.confirm(`Delete the ${usd(tx.amountUsd)} recharge of ${dateTime(tx.date)}?`)) return;
+    const res = await fetch(`/api/admin/recharges/${encodeURIComponent(tx.id)}`, { method: 'DELETE' });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      window.alert(body.error || 'Could not delete the recharge.');
+      return;
+    }
+    void loadTransactions();
+  };
+
   const loadMoreTransactions = async () => {
     if (!txNextBefore) return;
     setTxLoadingMore(true);
@@ -1735,13 +1858,15 @@ export function AdminDashboard() {
   // ---------- Wallet & Transactions Section ----------
 
   const walletSection = (() => {
-    const totalCredits = walletData?.totalCredits ?? txSummary?.openRouterTotalCredits ?? 20;
-    const totalUsage = walletData?.totalUsage ?? txSummary?.openRouterTotalUsage ?? 16.51;
-    const currentBalance = walletData?.balance ?? txSummary?.openRouterBalance ?? Math.max(0, totalCredits - totalUsage);
+    // Live OpenRouter numbers only; null (shown as "—") when OpenRouter couldn't be reached
+    const totalCredits = walletData?.totalCredits ?? txSummary?.openRouterTotalCredits ?? null;
+    const totalUsage = walletData?.totalUsage ?? txSummary?.openRouterTotalUsage ?? null;
+    const currentBalance =
+      walletData?.balance ?? txSummary?.openRouterBalance ?? (totalCredits !== null && totalUsage !== null ? Math.max(0, totalCredits - totalUsage) : null);
     const usageMonthly = walletData?.usageMonthly ?? txSummary?.openRouterUsageMonthly ?? 0;
     const usageWeekly = walletData?.usageWeekly ?? txSummary?.openRouterUsageWeekly ?? 0;
     const usageDaily = walletData?.usageDaily ?? txSummary?.openRouterUsageDaily ?? 0;
-    const usagePercent = totalCredits > 0 ? Math.min(100, Math.round((totalUsage / totalCredits) * 100)) : 0;
+    const usagePercent = totalCredits && totalUsage !== null ? Math.min(100, Math.round((totalUsage / totalCredits) * 100)) : 0;
     const balancePercent = Math.max(0, 100 - usagePercent);
 
     return (
@@ -1751,7 +1876,7 @@ export function AdminDashboard() {
           <StatCard
             label="Current Wallet Balance"
             value={usd(currentBalance)}
-            hint={totalCredits ? `Available from ${usd(totalCredits)} recharged` : 'Live OpenRouter balance'}
+            hint={totalCredits ? `Available from ${usd(totalCredits)} bought in total` : 'Live OpenRouter balance'}
             icon={Wallet}
             tone="bg-emerald-100 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400"
             badge={
@@ -1764,7 +1889,7 @@ export function AdminDashboard() {
           <StatCard
             label="Total Recharged (Credits)"
             value={usd(totalCredits)}
-            hint="2 recharges of $10.00 each ($20.00 total)"
+            hint="All-time credits bought on OpenRouter"
             icon={CreditCard}
             tone="bg-sky-100 text-sky-600 dark:bg-sky-950/60 dark:text-sky-400"
           />
@@ -1787,8 +1912,8 @@ export function AdminDashboard() {
 
           <StatCard
             label="Tracked Prompts (DB)"
-            value={`${num(walletData?.dbTotalRequests ?? totals?.requests ?? 662)} prompts`}
-            hint={`${usd(walletData?.dbTotalUsage ?? totals?.costUsd ?? 14.04)} logged in local DB`}
+            value={`${num(walletData?.dbTotalRequests ?? totals?.requests ?? 0)} prompts`}
+            hint={`${usd(walletData?.dbTotalUsage ?? totals?.costUsd ?? null)} logged in local DB`}
             icon={Cpu}
             tone="bg-violet-100 text-violet-600 dark:bg-violet-950/60 dark:text-violet-400"
           />
@@ -1807,7 +1932,7 @@ export function AdminDashboard() {
                 </span>
               </div>
               <p className="text-xs text-zinc-500 mt-0.5">
-                Recharged 2 times ($10.00 each = $20.00 total) · All-time AI deduction details and real-time wallet tracking
+                {usd(totalCredits)} bought in total · All-time AI deduction details and real-time wallet tracking
               </p>
             </div>
 
@@ -1852,8 +1977,8 @@ export function AdminDashboard() {
           {/* Granular Breakdown Pills */}
           <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-zinc-100 dark:border-zinc-800 text-xs">
             <div className="rounded-xl bg-zinc-100/70 p-2.5 dark:bg-zinc-800/50">
-              <span className="text-zinc-400 block text-[10px] font-semibold uppercase">Recharge History</span>
-              <span className="font-bold text-zinc-900 dark:text-zinc-100 text-xs">2 × $10.00 = $20.00</span>
+              <span className="text-zinc-400 block text-[10px] font-semibold uppercase">Total Bought</span>
+              <span className="font-bold text-zinc-900 dark:text-zinc-100 text-xs">{usd(totalCredits)}</span>
             </div>
             <div className="rounded-xl bg-zinc-100/70 p-2.5 dark:bg-zinc-800/50">
               <span className="text-zinc-400 block text-[10px] font-semibold uppercase">This Month Spend</span>
@@ -1947,10 +2072,19 @@ export function AdminDashboard() {
 
             <div className="flex items-center gap-3 text-xs">
               <span className="text-zinc-500">
-                Net balance: <span className="font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{usd(txSummary?.netFlowUsd ?? 0)}</span>
+                OpenRouter balance: <span className="font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{usd(currentBalance)}</span>
               </span>
             </div>
           </div>
+
+          {txType !== 'debit' && (
+            <RechargePanel
+              openRouterTotal={totalCredits}
+              recordedUsd={txSummary?.recordedRechargesUsd ?? 0}
+              recordedCount={txSummary?.recordedRechargesCount ?? 0}
+              onSaved={() => void loadTransactions()}
+            />
+          )}
 
           {/* Transactions Table */}
           <div className="overflow-x-auto -mx-5">
@@ -2042,9 +2176,13 @@ export function AdminDashboard() {
                             Usage <Eye className="h-3 w-3" />
                           </button>
                         ) : isRecharge ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700 dark:bg-sky-950/40 dark:text-sky-300">
-                            <Check className="h-3 w-3" /> Top-up Verified
-                          </span>
+                          <button
+                            onClick={() => void deleteRecharge(tx)}
+                            className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold text-zinc-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-400 transition-colors"
+                            title="Delete this recorded recharge"
+                          >
+                            <Trash2 className="h-3 w-3" /> Delete
+                          </button>
                         ) : (
                           <span className="text-[11px] text-zinc-400">Razorpay #{tx.details?.orderId?.slice(-6) || 'paid'}</span>
                         )}
