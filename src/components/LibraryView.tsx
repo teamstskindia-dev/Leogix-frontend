@@ -293,7 +293,6 @@ export const LibraryView: React.FC<{ onOpenChat: (id: string) => void }> = ({ on
                   controls
                   autoPlay
                   playsInline
-                  loop
                   onLoadedData={() => setOpenReady(true)}
                   className="max-w-full max-h-[70dvh]"
                 />
