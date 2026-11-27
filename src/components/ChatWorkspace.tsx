@@ -207,7 +207,8 @@ const GeneratedVideos: React.FC<{ videos: Attachment[] }> = ({ videos }) => (
   <div className="mb-3 flex flex-wrap gap-3">
     {videos.map((v) => (
       <div key={v.id} className="group relative max-w-md overflow-hidden rounded-2xl border border-gray-200 dark:border-zinc-700 bg-black">
-        <video src={attachmentUrl(v.id)} controls playsInline loop preload="metadata" className="block h-auto w-full max-h-[32rem]" aria-label="Video created by Leo" />
+        {/* Plays once and stops at the end (no loop) */}
+        <video src={attachmentUrl(v.id)} controls playsInline preload="metadata" className="block h-auto w-full max-h-[32rem]" aria-label="Video created by Leo" />
         <a
           href={attachmentUrl(v.id)}
           download={v.name}
