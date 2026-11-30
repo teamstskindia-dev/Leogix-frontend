@@ -150,10 +150,17 @@ const IMAGE_IDEAS = [
 ];
 
 type VideoShapeChoice = '' | '16:9' | '9:16' | '1:1';
+type VideoStyleChoice = '' | 'realistic' | 'cinematic' | 'vintage' | 'animation';
+type VideoCameraChoice = '' | 'static' | 'dolly' | 'drone' | 'orbit' | 'pan';
+type VideoAudioChoice = 'mute' | 'sound';
+
 export interface VideoOptions {
   aspectRatio?: Exclude<VideoShapeChoice, ''>;
   // Delivered as a looping GIF instead of a video
   gif?: boolean;
+  audio?: boolean;
+  style?: Exclude<VideoStyleChoice, ''>;
+  camera?: Exclude<VideoCameraChoice, ''>;
 }
 type VideoFormat = 'video' | 'gif';
 const VIDEO_FORMAT_CHOICES: { value: VideoFormat; label: string }[] = [
@@ -166,6 +173,28 @@ const VIDEO_SHAPE_CHOICES: { value: VideoShapeChoice; label: string }[] = [
   { value: '16:9', label: 'Wide' },
   { value: '9:16', label: 'Reel' },
   { value: '1:1', label: 'Square' },
+];
+
+const VIDEO_STYLE_CHOICES: { value: VideoStyleChoice; label: string }[] = [
+  { value: '', label: 'Auto' },
+  { value: 'realistic', label: 'Realistic' },
+  { value: 'cinematic', label: 'Cinema' },
+  { value: 'vintage', label: '35mm Film' },
+  { value: 'animation', label: 'Anime' },
+];
+
+const VIDEO_CAMERA_CHOICES: { value: VideoCameraChoice; label: string }[] = [
+  { value: '', label: 'Auto' },
+  { value: 'dolly', label: 'Dolly Push' },
+  { value: 'drone', label: 'FPV Drone' },
+  { value: 'orbit', label: '360 Orbit' },
+  { value: 'pan', label: 'Pan' },
+  { value: 'static', label: 'Tripod' },
+];
+
+const VIDEO_AUDIO_CHOICES: { value: VideoAudioChoice; label: string }[] = [
+  { value: 'mute', label: 'Silent (Fast & Cheap)' },
+  { value: 'sound', label: 'With Sound' },
 ];
 const VIDEO_IDEAS = [
   'A cup of chai steaming on a rainy window sill, slow push-in',
@@ -365,6 +394,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   // "Create video" chosen in the + menu: the next message becomes a short clip
   const [videoMode, setVideoMode] = useState(false);
   const [videoShape, setVideoShape] = useState<VideoShapeChoice>('');
+  const [videoStyle, setVideoStyle] = useState<VideoStyleChoice>('');
+  const [videoCamera, setVideoCamera] = useState<VideoCameraChoice>('');
+  const [videoAudio, setVideoAudio] = useState<VideoAudioChoice>('mute');
   // "Create GIF" is the same panel with the GIF format
   const [videoFormat, setVideoFormat] = useState<VideoFormat>('video');
   const gifMode = videoMode && videoFormat === 'gif';
@@ -537,7 +569,16 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
           }
         : {}),
       ...(videoMode
-        ? { mode: 'video' as const, videoOptions: { ...(videoShape ? { aspectRatio: videoShape } : {}), ...(gifMode ? { gif: true } : {}) } }
+        ? {
+            mode: 'video' as const,
+            videoOptions: {
+              ...(videoShape ? { aspectRatio: videoShape } : {}),
+              ...(gifMode ? { gif: true } : {}),
+              ...(videoStyle ? { style: videoStyle } : {}),
+              ...(videoCamera ? { camera: videoCamera } : {}),
+              audio: videoAudio === 'sound',
+            },
+          }
         : {}),
     });
     setImageMode(false);
@@ -1083,6 +1124,11 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                 </div>
                 <ChoiceRow label="Format" options={VIDEO_FORMAT_CHOICES} value={videoFormat} onChange={setVideoFormat} />
                 <ChoiceRow label="Shape" options={VIDEO_SHAPE_CHOICES} value={videoShape} onChange={setVideoShape} />
+                <ChoiceRow label="Style" options={VIDEO_STYLE_CHOICES} value={videoStyle} onChange={setVideoStyle} />
+                <ChoiceRow label="Camera" options={VIDEO_CAMERA_CHOICES} value={videoCamera} onChange={setVideoCamera} />
+                {!gifMode && (
+                  <ChoiceRow label="Audio" options={VIDEO_AUDIO_CHOICES} value={videoAudio} onChange={setVideoAudio} />
+                )}
                 {!inputText.trim() && !pendingFiles.length && (
                   <div className="flex flex-wrap gap-1.5">
                     {(gifMode ? GIF_IDEAS : VIDEO_IDEAS).map((idea) => (

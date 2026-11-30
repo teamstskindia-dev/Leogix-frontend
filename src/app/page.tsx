@@ -372,7 +372,13 @@ function LeogixApp() {
       attachments?: Attachment[];
       mode?: 'image' | 'video';
       imageOptions?: { style?: string; aspectRatio?: string };
-      videoOptions?: { aspectRatio?: string };
+      videoOptions?: {
+        aspectRatio?: string;
+        gif?: boolean;
+        audio?: boolean;
+        style?: 'realistic' | 'cinematic' | 'vintage' | 'animation';
+        camera?: 'auto' | 'static' | 'dolly' | 'drone' | 'orbit' | 'pan';
+      };
     } = {}
   ) => {
     const text = content.trim();
