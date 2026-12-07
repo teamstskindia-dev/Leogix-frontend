@@ -62,3 +62,6 @@ export async function uploadFile(file: File): Promise<Attachment> {
 }
 
 export const attachmentUrl = (id: string) => `/api/uploads/${encodeURIComponent(id)}`;
+// Saves the file under its name. Files are served from a storage link on another domain, where
+// <a download> is ignored, so the server is asked to send it as a download instead
+export const attachmentDownloadUrl = (id: string) => `${attachmentUrl(id)}?download=1`;

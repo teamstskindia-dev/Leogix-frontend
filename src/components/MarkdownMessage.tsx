@@ -3,6 +3,9 @@
 import React from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
+import 'katex/dist/katex.min.css';
 import { FileText, Code2, PanelRightOpen, Image as ImageIcon, Download, LoaderCircle } from 'lucide-react';
 import { FileCard, useFileDownload } from './FileCard';
 import { isFileType } from '@/utils/files';
@@ -226,10 +229,97 @@ function baseComponents(
   };
 }
 
+// ---------- What models write, made renderable ----------
+
+type MdNode = { type: string; value?: string; children?: MdNode[] };
+
+/**
+ * Models put <br> inside table cells for a second line (raw HTML isn't rendered here, so it showed
+ * as the text "<br>"): it becomes a real line break. Other HTML stays as text.
+ */
+function remarkBreakTags() {
+  const walk = (node: MdNode) => {
+    if (!node.children) return;
+    node.children = node.children.map((child) => {
+      if (child.type === 'html' && /^<br\s*\/?>$/i.test(child.value?.trim() ?? '')) return { type: 'break' };
+      walk(child);
+      return child;
+    });
+  };
+  return (tree: MdNode) => walk(tree);
+}
+
+const FENCE_OR_INLINE_CODE = /(```[\s\S]*?(?:```|$)|`[^`\n]*`)/;
+
+/**
+ * Maths the way ChatGPT, Gemini and Claude show it. Models write \( x \) and \[ x \]; those become
+ * remark-math's $$ syntax ($$ x $$ already works). A single $ is left alone so prices ("$5 to $10")
+ * stay text. Code, fenced or inline, is never touched.
+ */
+export function normalizeMath(markdown: string): string {
+  if (!markdown.includes('\\(') && !markdown.includes('\\[')) return markdown;
+  return markdown
+    .split(FENCE_OR_INLINE_CODE)
+    .map((part, i) =>
+      i % 2 === 1
+        ? part
+        : part
+            .replace(/\\\[([\s\S]+?)\\\]/g, (_, tex: string) => `\n$$\n${tex.trim()}\n$$\n`)
+            .replace(/\\\(([\s\S]+?)\\\)/g, (_, tex: string) => `$$${tex.trim()}$$`),
+    )
+    .join('');
+}
+
+// "5 3 . | . 7 . | . . ." (digits or dots in at least three groups split by "|"), and "------+-------+------"
+const GRID_ROW = /^\s*[\d.](?:[\d.\s]*\|){2,}[\d.\s]*[\d.]\s*$/;
+const GRID_RULE = /^\s*[-=─━]+(?:\+[-=─━]+){2,}\s*$/;
+const FENCE_LINE = /^\s*(```|~~~)/;
+
+/**
+ * A grid of numbers (a Sudoku) written as plain text: wrapped in a code block so its rows stay one
+ * under another. As markdown, its lines ran together into one unreadable line (Dec 2026). Three or
+ * more grid rows in a row count; code blocks and markdown tables are left alone.
+ */
+export function fenceTextGrids(markdown: string): string {
+  if (!markdown.includes('|')) return markdown;
+  const lines = markdown.split('\n');
+  const out: string[] = [];
+  let inFence = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (FENCE_LINE.test(lines[i])) inFence = !inFence;
+    if (inFence || !GRID_ROW.test(lines[i])) {
+      out.push(lines[i]);
+      continue;
+    }
+    let end = i;
+    let rows = 0;
+    while (end < lines.length && (GRID_ROW.test(lines[end]) || GRID_RULE.test(lines[end]))) {
+      if (GRID_ROW.test(lines[end])) rows++;
+      end++;
+    }
+    if (rows < 3) {
+      out.push(...lines.slice(i, end));
+    } else {
+      out.push('```', ...lines.slice(i, end).map((l) => l.trim()), '```');
+    }
+    i = end - 1;
+  }
+  return out.join('\n');
+}
+
+type Plugins = NonNullable<React.ComponentProps<typeof ReactMarkdown>['remarkPlugins']>;
+const REMARK_PLUGINS: Plugins = [remarkGfm, [remarkMath, { singleDollarTextMath: false }], remarkBreakTags];
+// A formula with a typo shows as red text instead of breaking the whole reply
+const REHYPE_PLUGINS: Plugins = [[rehypeKatex, { throwOnError: false, strict: 'ignore' }]];
+
 const MarkdownBody: React.FC<MarkdownMessageProps> = ({ content, artifacts, onOpenArtifact }) => (
-  <div className="text-base text-gray-800 dark:text-zinc-200 wrap-break-word">
-    <ReactMarkdown remarkPlugins={[remarkGfm]} components={baseComponents(artifacts, onOpenArtifact)}>
-      {content}
+  <div className="text-base text-gray-800 dark:text-zinc-200 wrap-break-word [&_.katex-display]:my-4 [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden">
+    <ReactMarkdown
+      remarkPlugins={REMARK_PLUGINS}
+      rehypePlugins={REHYPE_PLUGINS}
+      components={baseComponents(artifacts, onOpenArtifact)}
+    >
+      {normalizeMath(fenceTextGrids(content))}
     </ReactMarkdown>
   </div>
 );

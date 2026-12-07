@@ -73,10 +73,21 @@ export function buildChatPayload(body: ChatRequestBody) {
   }
   // "Create video" in the composer: the backend makes a short clip from this message
   if (body.mode === 'video') {
-    const o = (body.videoOptions ?? {}) as { aspectRatio?: unknown; gif?: unknown };
+    const o = (body.videoOptions ?? {}) as {
+      aspectRatio?: unknown;
+      gif?: unknown;
+      audio?: unknown;
+      style?: unknown;
+      camera?: unknown;
+    };
     // "Create GIF" is the video panel with the GIF format: a looping GIF made from a short clip
     payload.mode = o.gif === true ? 'gif' : 'video';
-    if (typeof o.aspectRatio === 'string' && ['16:9', '9:16', '1:1'].includes(o.aspectRatio)) payload.videoOptions = { aspectRatio: o.aspectRatio };
+    const videoOpts: Record<string, unknown> = {};
+    if (typeof o.aspectRatio === 'string' && ['16:9', '9:16', '1:1'].includes(o.aspectRatio)) videoOpts.aspectRatio = o.aspectRatio;
+    if (typeof o.audio === 'boolean') videoOpts.audio = o.audio;
+    if (typeof o.style === 'string' && ['realistic', 'cinematic', 'vintage', 'animation'].includes(o.style)) videoOpts.style = o.style;
+    if (typeof o.camera === 'string' && ['auto', 'static', 'dolly', 'drone', 'orbit', 'pan'].includes(o.camera)) videoOpts.camera = o.camera;
+    if (Object.keys(videoOpts).length) payload.videoOptions = videoOpts;
   }
   // e.g. "Asia/Kolkata", so date/time answers use the user's clock
   if (typeof body.timeZone === 'string' && body.timeZone.length <= 64) payload.timeZone = body.timeZone;

@@ -94,9 +94,19 @@ export interface ChatMessage {
   videoStartedAt?: number;
   // Sent with "Create video": regenerating makes a video again (with the same shape)
   videoRequest?: boolean;
-  videoOptions?: { aspectRatio?: string; gif?: boolean };
+  videoOptions?: {
+    aspectRatio?: string;
+    gif?: boolean;
+    audio?: boolean;
+    style?: 'realistic' | 'cinematic' | 'vintage' | 'animation';
+    camera?: 'auto' | 'static' | 'dolly' | 'drone' | 'orbit' | 'pan';
+  };
   // A harder question: show "Thinking" (with a timer) even if the model shares no thinking text
   thinking?: boolean;
+  // What Leo is doing before the answer starts ("Looking at your image", "Writing the code")
+  statusLabel?: string;
+  // When the reply was asked for, for the "12s" timer while it is on its way
+  pendingSince?: number;
   // A reply received in this session: shown with a typing effect (saved history appears at once)
   animate?: boolean;
   // Id the reply was saved under (a reply streamed in this visit has a temporary `id`)

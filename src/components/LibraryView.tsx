@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Download, Film, ImageIcon, Loader2, MessageSquare, Play, X } from 'lucide-react';
-import { attachmentUrl } from '@/utils/attachments';
+import { attachmentDownloadUrl, attachmentUrl } from '@/utils/attachments';
 
 type Kind = 'image' | 'gif' | 'video';
 
@@ -271,7 +271,7 @@ export const LibraryView: React.FC<{ onOpenChat: (id: string) => void }> = ({ on
                   </button>
                 )}
                 <a
-                  href={attachmentUrl(open.id)}
+                  href={attachmentDownloadUrl(open.id)}
                   download={open.name}
                   className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-gray-700 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800"
                 >

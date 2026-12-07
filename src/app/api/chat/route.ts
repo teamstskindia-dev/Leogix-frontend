@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
 import { extractArtifacts } from '@/utils/artifacts';
-import { BACKEND_URL, backendHeaders, errorResponse, unreachable } from '../_lib/backend';
+import { BACKEND_URL, backendHeaders, backendSignal, errorResponse, unreachable } from '../_lib/backend';
 import { buildChatPayload } from '../_lib/chat-payload';
 
 // Non-streaming fallback used when the stream endpoint is unavailable
+export const maxDuration = 300;
 export async function POST(req: Request) {
   try {
     const payload = buildChatPayload(await req.json().catch(() => ({})));
@@ -12,7 +13,9 @@ export async function POST(req: Request) {
     }
 
     const startTime = Date.now();
+    // Pictures and videos are made within this request: allow up to 5 minutes
     const res = await fetch(`${BACKEND_URL}/ai/chat`, {
+      signal: backendSignal(req, 290_000),
       method: 'POST',
       headers: backendHeaders(req, true),
       body: JSON.stringify(payload),

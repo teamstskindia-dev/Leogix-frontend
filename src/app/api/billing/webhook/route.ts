@@ -13,6 +13,7 @@ export async function POST(req: Request) {
         'X-Razorpay-Signature': req.headers.get('x-razorpay-signature') ?? '',
       },
       body: raw,
+      signal: AbortSignal.timeout(20_000),
     });
     return NextResponse.json(await res.json().catch(() => ({})), { status: res.status });
   } catch (error) {
