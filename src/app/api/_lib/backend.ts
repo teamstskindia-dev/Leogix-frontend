@@ -21,6 +21,28 @@ export function sessionToken(req: Request): string | undefined {
   return readCookie(req, SESSION_COOKIE);
 }
 
+/**
+ * The visitor's IP, read only from headers a trusted proxy wrote. A browser can send its own
+ * X-Forwarded-For / X-Real-IP, and Next.js keeps them, so taking the first entry would let a guest
+ * pick a new IP (and a fresh free allowance) on every request.
+ *  - On Vercel (or TRUST_X_REAL_IP=true): X-Real-IP, which the platform always overwrites.
+ *  - Otherwise: X-Forwarded-For counted from the right, skipping TRUSTED_PROXY_HOPS - 1 entries
+ *    (default 1: the address added by the proxy right in front of this app, e.g. Nginx / Traefik,
+ *    which append the real peer address). Without any proxy, Next.js sets it from the socket.
+ */
+export function clientIpOf(req: Request): string | undefined {
+  if (process.env.VERCEL || process.env.TRUST_X_REAL_IP === 'true') {
+    const real = req.headers.get('x-real-ip')?.trim();
+    if (real) return real;
+  }
+  const hops = Math.max(1, Number(process.env.TRUSTED_PROXY_HOPS) || 1);
+  const chain = (req.headers.get('x-forwarded-for') ?? '')
+    .split(',')
+    .map((ip) => ip.trim())
+    .filter(Boolean);
+  return chain.length ? chain[Math.max(0, chain.length - hops)] : undefined;
+}
+
 export function backendHeaders(req: Request, json = false): Record<string, string> {
   const headers: Record<string, string> = {};
   if (json) headers['Content-Type'] = 'application/json';
@@ -31,9 +53,7 @@ export function backendHeaders(req: Request, json = false): Record<string, strin
 
   // Every request reaches the backend from this server, so pass on the real client IP
   // for per-user rate limiting and guest quotas (backend must run with TRUST_PROXY set).
-  const forwarded = req.headers.get('x-forwarded-for');
-  const clientIp =
-    req.headers.get('x-real-ip') || forwarded?.split(',')[0]?.trim();
+  const clientIp = clientIpOf(req);
   if (clientIp) headers['X-Forwarded-For'] = clientIp;
   // Proxies between here and the backend (Traefik) replace X-Forwarded-For, so the visitor's IP
   // also goes in a header of our own, which the backend trusts only with the shared secret
@@ -107,7 +127,36 @@ export async function relaySession(res: Response, fallbackError: string) {
   return setSessionCookie(NextResponse.json({ user: data.user }), token);
 }
 
+// How long a backend call may take before the browser gets an error (a hung backend must not
+// keep every request, and the serverless function, waiting until the platform's limit)
+export const BACKEND_TIMEOUT_MS = 20_000;
+// Prompt rewrites, voice clips, uploads: a model or a file transfer is involved
+export const SLOW_BACKEND_TIMEOUT_MS = 60_000;
+
+/** Aborts when the backend is too slow, or when the browser goes away (no work for nobody). */
+export function backendSignal(req: Request, timeoutMs = BACKEND_TIMEOUT_MS): AbortSignal {
+  return AbortSignal.any([req.signal, AbortSignal.timeout(timeoutMs)]);
+}
+
+/**
+ * For responses streamed to the browser (videos, files): the backend must START answering within
+ * the timeout, but the body may then take as long as it needs (a long video isn't cut off).
+ */
+export async function fetchStreaming(req: Request, url: string, init: RequestInit, timeoutMs = BACKEND_TIMEOUT_MS) {
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(new DOMException('Backend did not answer in time', 'TimeoutError')), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: AbortSignal.any([req.signal, timeout.signal]) });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function unreachable(error: unknown) {
+  if ((error as { name?: string } | null)?.name === 'TimeoutError') {
+    console.error('Backend request timed out');
+    return NextResponse.json({ error: 'Ask Leo is taking too long to answer. Please try again.' }, { status: 504 });
+  }
   console.error('Backend request failed:', error);
   return NextResponse.json(
     { error: 'Ask Leo servers are unreachable right now. Please try again.' },
@@ -119,7 +168,7 @@ export function unreachable(error: unknown) {
 export async function proxy(
   req: Request,
   path: string,
-  init: { method?: string; body?: unknown; fallbackError: string; session?: boolean },
+  init: { method?: string; body?: unknown; fallbackError: string; session?: boolean; timeoutMs?: number },
 ) {
   try {
     const res = await fetch(`${BACKEND_URL}${path}`, {
@@ -127,6 +176,7 @@ export async function proxy(
       headers: backendHeaders(req, init.body !== undefined),
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
       cache: 'no-store',
+      signal: backendSignal(req, init.timeoutMs),
     });
     return init.session ? relaySession(res, init.fallbackError) : relay(res, init.fallbackError);
   } catch (error) {

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import {
   BACKEND_URL,
   backendHeaders,
+  backendSignal,
   clearSessionCookie,
   errorResponse,
   sessionToken,
@@ -15,7 +16,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
   }
   try {
-    const res = await fetch(`${BACKEND_URL}/auth/me`, { headers: backendHeaders(req), cache: 'no-store' });
+    const res = await fetch(`${BACKEND_URL}/auth/me`, { headers: backendHeaders(req), cache: 'no-store', signal: backendSignal(req) });
     const data = await res.json().catch(() => null);
     if (!res.ok) return errorResponse(res.status, data, 'Session expired');
     const out = NextResponse.json(data);
@@ -35,6 +36,7 @@ export async function DELETE(req: Request) {
       method: 'DELETE',
       headers: backendHeaders(req, true),
       body: JSON.stringify({ confirmation: body?.confirmation }),
+      signal: backendSignal(req),
     });
     const data = await res.json().catch(() => null);
     if (!res.ok) return errorResponse(res.status, data, 'Could not delete your account');

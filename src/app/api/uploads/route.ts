@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { BACKEND_URL, backendHeaders, relay, unreachable } from '../_lib/backend';
+import { BACKEND_URL, backendHeaders, backendSignal, relay, SLOW_BACKEND_TIMEOUT_MS, unreachable } from '../_lib/backend';
 
 // Chat attachments: forwards one file (multipart) to the backend, which stores it
 export const maxDuration = 60;
@@ -19,6 +19,7 @@ export async function POST(req: Request) {
       headers: backendHeaders(req),
       body,
       cache: 'no-store',
+      signal: backendSignal(req, SLOW_BACKEND_TIMEOUT_MS),
     });
     if (res.status === 413) {
       return NextResponse.json({ error: 'That file is too big. The limit is 10 MB.' }, { status: 413 });
