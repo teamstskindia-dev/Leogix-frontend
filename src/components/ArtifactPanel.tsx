@@ -8,6 +8,35 @@ import { MarkdownMessage } from './MarkdownMessage';
 import { highlightCode } from '@/utils/highlight';
 import { markdownToPlainText, splitDocumentTitle } from '@/utils/artifacts';
 
+/**
+ * Leo's HTML page, running. Sandboxed (scripts run, but without access to this site's cookies,
+ * storage or page) in /artifact-preview, which has a policy of its own: an srcdoc frame would
+ * inherit this page's strict Content-Security-Policy and the page's scripts and CDN styles would
+ * not load. The HTML is sent once the frame says it is ready; a new page remounts the frame.
+ */
+const HtmlPreview: React.FC<{ title: string; html: string }> = ({ title, html }) => {
+  const frameRef = React.useRef<HTMLIFrameElement>(null);
+  React.useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      const frame = frameRef.current?.contentWindow;
+      if (!frame || event.source !== frame || event.data?.type !== 'leo-preview-ready') return;
+      // The sandboxed frame's origin is opaque ("null"), so it can't be named here
+      frame.postMessage({ type: 'leo-preview', html }, '*');
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [html]);
+  return (
+    <iframe
+      ref={frameRef}
+      title={title}
+      src="/artifact-preview"
+      sandbox="allow-scripts allow-forms allow-modals"
+      className="w-full h-full bg-white border-0"
+    />
+  );
+};
+
 interface ArtifactPanelProps {
   artifact: CodeArtifact | null;
   allArtifacts?: CodeArtifact[];
@@ -175,13 +204,7 @@ const ArtifactView: React.FC<{
         )}
 
         {isHtml && tab === 'preview' && (
-          // Sandboxed: scripts run, but without access to this site's cookies, storage or DOM
-          <iframe
-            title={artifact.title}
-            srcDoc={artifact.code}
-            sandbox="allow-scripts allow-forms allow-modals"
-            className="w-full h-full bg-white border-0"
-          />
+          <HtmlPreview key={artifact.code} title={artifact.title} html={artifact.code} />
         )}
 
         {tab === 'code' && (

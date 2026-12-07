@@ -1,4 +1,4 @@
-import { BACKEND_URL, backendHeaders, relay, unreachable } from '../../_lib/backend';
+import { BACKEND_URL, backendHeaders, backendSignal, relay, unreachable } from '../../_lib/backend';
 
 export async function GET(req: Request) {
   try {
@@ -11,6 +11,7 @@ export async function GET(req: Request) {
     const res = await fetch(`${BACKEND_URL}/chat/search?${params}`, {
       headers: backendHeaders(req),
       cache: 'no-store',
+      signal: backendSignal(req),
     });
     return relay(res, 'Search failed');
   } catch (error) {

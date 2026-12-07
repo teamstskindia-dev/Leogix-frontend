@@ -87,6 +87,10 @@ interface RequestRow {
   model: string;
   taskType: string;
   complexity: string;
+  // The closest pgvector prompt type; routed = one of its five models answered
+  promptType?: string | null;
+  promptTypeSimilarity?: number | null;
+  promptTypeRouted?: boolean;
   status: string;
   errorKind: string | null;
   inputTokens: number | null;
@@ -1636,8 +1640,25 @@ export function AdminDashboard() {
               <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">{shortModel(r.model)}</span>
             </td>
             <td className={td}>
-              {r.taskType}
-              <span className="text-zinc-400"> · {r.complexity}</span>
+              {r.promptType ? (
+                <span
+                  title={
+                    `pgvector prompt type, similarity ${r.promptTypeSimilarity != null ? r.promptTypeSimilarity.toFixed(2) : '?'}. ` +
+                    (r.promptTypeRouted
+                      ? 'One of its five models answered.'
+                      : 'None of its models was allowed for this request (plan, budget or task quality), so the task rules chose.')
+                  }
+                >
+                  {r.promptType}
+                  {!r.promptTypeRouted && <span className="text-amber-600 dark:text-amber-400"> (rules)</span>}
+                </span>
+              ) : (
+                <span title="No prompt type matched (or an image / video request): the task rules chose the model">{r.taskType}</span>
+              )}
+              <span className="block text-[11px] text-zinc-400">
+                {r.promptType ? `${r.taskType} · ` : ''}
+                {r.complexity}
+              </span>
             </td>
             <td className={tdNum}>
               {num(r.inputTokens)} / {num(r.outputTokens)}

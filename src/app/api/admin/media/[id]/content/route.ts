@@ -1,4 +1,4 @@
-import { BACKEND_URL, backendHeaders, errorResponse, unreachable } from '../../../../_lib/backend';
+import { BACKEND_URL, backendHeaders, errorResponse, fetchStreaming, unreachable } from '../../../../_lib/backend';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -18,7 +18,7 @@ export async function GET(req: Request, { params }: Ctx) {
   const { id } = await params;
   try {
     const range = req.headers.get('range');
-    const res = await fetch(`${BACKEND_URL}/admin/media/${encodeURIComponent(id)}/content`, {
+    const res = await fetchStreaming(req, `${BACKEND_URL}/admin/media/${encodeURIComponent(id)}/content`, {
       headers: { ...backendHeaders(req), ...(range ? { Range: range } : {}) },
       cache: 'no-store',
     });

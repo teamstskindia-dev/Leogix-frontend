@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import {
   Copy,
   Check,
@@ -32,6 +32,7 @@ import { Attachment, ChatMessage, CodeArtifact } from '@/types';
 import {
   MAX_ATTACHMENTS,
   MAX_FILE_BYTES,
+  attachmentDownloadUrl,
   attachmentUrl,
   formatBytes,
   isImageType,
@@ -41,9 +42,20 @@ import {
 import { ArtifactPanel } from './ArtifactPanel';
 import { MarkdownMessage } from './MarkdownMessage';
 import { ThinkingBlock } from './ThinkingBlock';
+import { WorkingStatus } from './WorkingStatus';
 import type { Usage } from '@/hooks/useUsage';
 import { useTypewriter } from '@/hooks/useTypewriter';
 import { useVoiceTyping } from '@/hooks/useVoiceTyping';
+
+/**
+ * While code is still streaming in, its ``` fence isn't closed yet: the rest of the reply would
+ * show as plain text (or the code as paragraphs). It is closed for display, as ChatGPT does, so
+ * the code box appears from the first line.
+ */
+function closeOpenFence(text: string): string {
+  const fences = text.match(/^ {0,3}```/gm)?.length ?? 0;
+  return fences % 2 === 1 ? `${text}\n\`\`\`` : text;
+}
 
 /** Assistant reply; one received in this session types itself out as it streams in. */
 const AssistantText: React.FC<{
@@ -53,8 +65,193 @@ const AssistantText: React.FC<{
   // Web answers can carry 【source】 markers; the sources are listed under the reply instead
   const content = message.sources?.length ? message.content.replace(/【[^】]*】/g, '') : message.content;
   const { text } = useTypewriter(message.id, content, !!message.animate);
-  return <MarkdownMessage content={text} artifacts={message.artifacts} onOpenArtifact={onOpenArtifact} />;
+  return <MarkdownMessage content={closeOpenFence(text)} artifacts={message.artifacts} onOpenArtifact={onOpenArtifact} />;
 };
+
+interface MessageRowProps {
+  message: ChatMessage;
+  isStreamingThis: boolean;
+  isLoading: boolean;
+  copied: boolean;
+  onCopy: (id: string, text: string) => void;
+  onFeedback?: (message: ChatMessage, rating: 'up' | 'down' | null) => void;
+  onRegenerate?: () => void;
+  onOpenArtifact: (art: CodeArtifact) => void;
+}
+
+/**
+ * One message of the chat. Memoized: while an answer streams in, only that reply re-renders, not
+ * every earlier message (and its Markdown) for each new token. The callbacks it gets are stable.
+ */
+const MessageRow = React.memo(function MessageRow({
+  message,
+  isStreamingThis,
+  isLoading,
+  copied,
+  onCopy,
+  onFeedback,
+  onRegenerate,
+  onOpenArtifact,
+}: MessageRowProps) {
+  const isUser = message.role === 'user';
+  // Placeholder reply with nothing yet: the "Thinking" indicator below the list covers it
+  if (!isUser && !message.content && !message.reasoning && !message.thinking && !message.attachments?.length) return null;
+    return (
+      <div
+        className={`group/msg flex gap-3.5 ${isUser ? 'justify-end' : 'justify-start'}`}
+      >
+        {/* Assistant Icon */}
+        {!isUser && (
+          <div className="hidden sm:flex w-7 h-7 rounded-xl bg-white dark:bg-zinc-800 border border-gray-200/80 dark:border-zinc-700/80 p-1 items-center justify-center shrink-0 mt-0.5 shadow-xs">
+            <img src="/logo-chart-transparent.png" alt="Ask Leo" className="w-full h-full object-contain" />
+          </div>
+        )}
+
+        {/* Message Bubble & Content */}
+        <div
+          className={`flex flex-col ${
+            isUser ? 'items-end max-w-[85%] sm:max-w-[75%]' : 'items-start flex-1 min-w-0'
+          }`}
+        >
+          {isUser && message.attachments?.length ? <MessageAttachments attachments={message.attachments} /> : null}
+          <div
+            className={
+              isUser
+                ? `bg-[#f4f4f4] dark:bg-[#2f2f2f] text-gray-900 dark:text-[#ececec] px-5 py-3 rounded-3xl text-base leading-7 shadow-xs ${message.content ? '' : 'hidden'}`
+                : 'text-gray-900 dark:text-[#ececec] w-full py-1 text-base leading-7'
+            }
+          >
+            {isUser ? (
+              message.content ? <div className="whitespace-pre-wrap">{message.content}</div> : null
+            ) : (
+              <>
+              {message.attachments?.length ? <GeneratedImages images={message.attachments.filter((a) => a.kind === 'image')} /> : null}
+              {message.attachments?.some((a) => a.kind === 'video') ? <GeneratedVideos videos={message.attachments.filter((a) => a.kind === 'video')} /> : null}
+              {/* A saved reply whose clip is still being made (chat reopened, or the connection dropped) */}
+              {message.generatingVideo && message.content ? <VideoProgress label={message.videoLabel} startedAt={message.videoStartedAt} /> : null}
+              {(message.reasoning || message.thinking) && (
+                <ThinkingBlock
+                  reasoning={message.reasoning}
+                  isThinking={isStreamingThis && !message.content}
+                  label={message.statusLabel}
+                  thinkingMs={message.thinkingMs}
+                />
+              )}
+              {/* The saved "being created" note is replaced by the live progress above */}
+              {!message.generatingVideo && (
+                <AssistantText
+                  message={message}
+                  onOpenArtifact={onOpenArtifact}
+                />
+              )}
+              {message.sources?.length ? <SourceList sources={message.sources} /> : null}
+              </>
+            )}
+
+          </div>
+
+          {/* Micro actions under assistant response (once the answer is done) */}
+          {!isUser && message.content && !isStreamingThis && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-2 text-xs text-gray-400 dark:text-zinc-500">
+              <button
+                onClick={() => onCopy(message.id, message.content)}
+                className="flex items-center gap-1 hover:text-gray-900 dark:hover:text-zinc-100 transition-colors p-1 rounded-md"
+                title="Copy response"
+              >
+                {copied ? (
+                  <Check className="w-3.5 h-3.5 text-orange-500" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+                <span className={`text-[11px] ${copied ? 'text-orange-600 dark:text-orange-400 font-medium' : ''}`}>
+                  {copied ? 'Copied' : 'Copy'}
+                </span>
+              </button>
+
+              {/* Thumbs up / down, like ChatGPT (saved replies only; clicking again takes it back) */}
+              {onFeedback && !message.isError && (message.savedId || !message.id.startsWith('msg-')) && (
+                <>
+                  <span>·</span>
+                  {(['up', 'down'] as const).map((rating) => {
+                    const Icon = rating === 'up' ? ThumbsUp : ThumbsDown;
+                    const chosen = message.feedback === rating;
+                    const label = rating === 'up' ? 'Good response' : 'Bad response';
+                    return (
+                      <button
+                        key={rating}
+                        onClick={() => onFeedback(message, chosen ? null : rating)}
+                        title={label}
+                        aria-label={label}
+                        aria-pressed={chosen}
+                        className={`p-1 rounded-md transition-colors ${
+                          chosen
+                            ? 'text-gray-900 dark:text-zinc-100'
+                            : 'hover:text-gray-900 dark:hover:text-zinc-100'
+                        }`}
+                      >
+                        <Icon className={`w-3.5 h-3.5 ${chosen ? 'fill-current' : ''}`} />
+                      </button>
+                    );
+                  })}
+                </>
+              )}
+
+              {/* Regenerate only makes sense for the latest answer */}
+              {onRegenerate && (
+                <>
+                  <span>·</span>
+                  <button
+                    onClick={onRegenerate}
+                    disabled={isLoading}
+                    className="flex items-center gap-1 hover:text-gray-900 dark:hover:text-zinc-100 transition-colors p-1 rounded-md disabled:opacity-40"
+                    title="Regenerate response"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span className="text-[11px]">Regenerate</span>
+                  </button>
+                </>
+              )}
+
+              <span>·</span>
+
+              <span className="text-[11px] text-gray-400 dark:text-zinc-500">
+                {message.timestamp}
+              </span>
+            </div>
+          )}
+
+          {/* Routing notice, e.g. the plan's budget limited which model could answer */}
+          {!isUser && message.notice && (
+            <div className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-lg px-2.5 py-1.5">
+              {message.notice}
+            </div>
+          )}
+
+          {/* User message: copy (on hover, like ChatGPT) and timestamp */}
+          {isUser && (
+            <div className="flex items-center gap-1 mt-1 mr-1 text-[10px] text-gray-400 dark:text-zinc-500">
+              {message.content && (
+                <button
+                  onClick={() => onCopy(message.id, message.content)}
+                  title="Copy message"
+                  aria-label="Copy message"
+                  className="p-1 rounded-md hover:text-gray-900 dark:hover:text-zinc-100 transition-opacity md:opacity-0 md:group-hover/msg:opacity-100 focus-visible:opacity-100"
+                >
+                  {copied ? (
+                    <Check className="w-3.5 h-3.5 text-orange-500" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              )}
+              {message.timestamp}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+});
+
 
 const hostOf = (url: string) => {
   try {
@@ -239,7 +436,7 @@ const GeneratedVideos: React.FC<{ videos: Attachment[] }> = ({ videos }) => (
         {/* Plays once and stops at the end (no loop) */}
         <video src={attachmentUrl(v.id)} controls playsInline preload="metadata" className="block h-auto w-full max-h-[32rem]" aria-label="Video created by Leo" />
         <a
-          href={attachmentUrl(v.id)}
+          href={attachmentDownloadUrl(v.id)}
           download={v.name}
           title="Download"
           className="absolute right-2 top-2 flex items-center gap-1 rounded-lg bg-black/60 px-2 py-1 text-xs font-medium text-white opacity-0 backdrop-blur-sm transition-opacity hover:bg-black/75 group-hover:opacity-100 focus:opacity-100 [@media(pointer:coarse)]:opacity-100"
@@ -287,7 +484,7 @@ const GeneratedImages: React.FC<{ images: Attachment[] }> = ({ images }) => (
           <img src={attachmentUrl(img.id)} alt="Image created by Leo" className="block h-auto w-full max-h-[32rem] object-contain" />
         </a>
         <a
-          href={attachmentUrl(img.id)}
+          href={attachmentDownloadUrl(img.id)}
           download={img.name}
           title="Download"
           className="absolute right-2 top-2 flex items-center gap-1 rounded-lg bg-black/60 px-2 py-1 text-xs font-medium text-white opacity-0 backdrop-blur-sm transition-opacity hover:bg-black/75 group-hover:opacity-100 focus:opacity-100 [@media(pointer:coarse)]:opacity-100"
@@ -335,6 +532,10 @@ interface ChatWorkspaceProps {
   isLoading?: boolean;
   // Opening a saved chat: show a skeleton instead of the empty "new chat" screen
   isConversationLoading?: boolean;
+  // Long saved chats open with their latest messages; this loads the ones before
+  hasEarlierMessages?: boolean;
+  isLoadingEarlier?: boolean;
+  onLoadEarlier?: () => void;
   // Shown instead of the welcome screen while there are no messages (e.g. a project's page)
   emptyState?: React.ReactNode;
   // Placeholder of the message box, e.g. "New chat in Bharat Times"
@@ -357,6 +558,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   onToggleArtifactPanel,
   isLoading = false,
   isConversationLoading = false,
+  hasEarlierMessages = false,
+  isLoadingEarlier = false,
+  onLoadEarlier,
   emptyState,
   inputPlaceholder,
 }) => {
@@ -522,9 +726,26 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   // Auto-scroll when a new message is added. A whole chat opening at once jumps straight to the
   // end, like ChatGPT, instead of scrolling through every message.
   const shownCountRef = useRef(0);
+  // "Load earlier messages" puts messages above the ones being read: the view keeps its place
+  // instead of jumping (same last message, a different first one)
+  const edgesRef = useRef({ first: '', last: '', height: 0 });
+  const prependedRef = useRef(false);
+  useLayoutEffect(() => {
+    const el = scrollerRef.current;
+    const first = messages[0]?.id ?? '';
+    const last = messages[messages.length - 1]?.id ?? '';
+    const prev = edgesRef.current;
+    prependedRef.current = !!el && !!prev.last && last === prev.last && first !== prev.first && messages.length > shownCountRef.current;
+    if (el && prependedRef.current) {
+      pinnedToBottomRef.current = false;
+      el.scrollTop += el.scrollHeight - prev.height;
+    }
+    edgesRef.current = { first, last, height: el?.scrollHeight ?? 0 };
+  });
   useEffect(() => {
     const added = messages.length - shownCountRef.current;
     shownCountRef.current = messages.length;
+    if (prependedRef.current) return;
     pinnedToBottomRef.current = true;
     messagesEndRef.current?.scrollIntoView({ behavior: added > 2 ? 'auto' : 'smooth' });
   }, [messages.length]);
@@ -614,13 +835,28 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [recording, transcribing, stopRecording]);
 
-  const handleCopyMessage = (id: string, text: string) => {
+  const handleCopyMessage = useCallback((id: string, text: string) => {
     if (typeof window !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(text);
     }
     setCopiedMsgId(id);
     setTimeout(() => setCopiedMsgId(null), 2000);
-  };
+  }, []);
+
+  // The parent's handlers change identity on every render; the message rows get stable wrappers
+  // that call the latest ones, so a finished message doesn't re-render while another streams in
+  const latestHandlers = useRef({ onFeedback, onSelectArtifact, onToggleArtifactPanel, isArtifactPanelOpen });
+  useLayoutEffect(() => {
+    latestHandlers.current = { onFeedback, onSelectArtifact, onToggleArtifactPanel, isArtifactPanelOpen };
+  });
+  const handleFeedback = useCallback((message: ChatMessage, rating: 'up' | 'down' | null) => {
+    latestHandlers.current.onFeedback?.(message, rating);
+  }, []);
+  const handleOpenArtifact = useCallback((art: CodeArtifact) => {
+    const h = latestHandlers.current;
+    h.onSelectArtifact(art);
+    if (!h.isArtifactPanelOpen) h.onToggleArtifactPanel();
+  }, []);
 
   const promptSuggestions = [
     {
@@ -729,167 +965,33 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
           ) : (
             /* Active Conversation Messages */
             <div ref={contentRef} className="max-w-3xl mx-auto space-y-6">
-              {messages.map((message, index) => {
-                const isUser = message.role === 'user';
-                // Placeholder reply with nothing yet: the "Thinking" indicator below covers it
-                if (!isUser && !message.content && !message.reasoning && !message.thinking && !message.attachments?.length) return null;
-                const isStreamingThis = isLoading && index === messages.length - 1;
-                return (
-                  <div
-                    key={message.id}
-                    className={`group/msg flex gap-3.5 ${isUser ? 'justify-end' : 'justify-start'}`}
+              {hasEarlierMessages && onLoadEarlier && (
+                <div className="flex justify-center">
+                  <button
+                    type="button"
+                    onClick={onLoadEarlier}
+                    disabled={isLoadingEarlier}
+                    className="text-xs font-medium text-gray-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-zinc-100 px-3 py-1.5 rounded-full border border-gray-200 dark:border-zinc-700 transition-colors disabled:opacity-50"
                   >
-                    {/* Assistant Icon */}
-                    {!isUser && (
-                      <div className="hidden sm:flex w-7 h-7 rounded-xl bg-white dark:bg-zinc-800 border border-gray-200/80 dark:border-zinc-700/80 p-1 items-center justify-center shrink-0 mt-0.5 shadow-xs">
-                        <img src="/logo-chart-transparent.png" alt="Ask Leo" className="w-full h-full object-contain" />
-                      </div>
-                    )}
-
-                    {/* Message Bubble & Content */}
-                    <div
-                      className={`flex flex-col ${
-                        isUser ? 'items-end max-w-[85%] sm:max-w-[75%]' : 'items-start flex-1 min-w-0'
-                      }`}
-                    >
-                      {isUser && message.attachments?.length ? <MessageAttachments attachments={message.attachments} /> : null}
-                      <div
-                        className={
-                          isUser
-                            ? `bg-[#f4f4f4] dark:bg-[#2f2f2f] text-gray-900 dark:text-[#ececec] px-5 py-3 rounded-3xl text-base leading-7 shadow-xs ${message.content ? '' : 'hidden'}`
-                            : 'text-gray-900 dark:text-[#ececec] w-full py-1 text-base leading-7'
-                        }
-                      >
-                        {isUser ? (
-                          message.content ? <div className="whitespace-pre-wrap">{message.content}</div> : null
-                        ) : (
-                          <>
-                          {message.attachments?.length ? <GeneratedImages images={message.attachments.filter((a) => a.kind === 'image')} /> : null}
-                          {message.attachments?.some((a) => a.kind === 'video') ? <GeneratedVideos videos={message.attachments.filter((a) => a.kind === 'video')} /> : null}
-                          {/* A saved reply whose clip is still being made (chat reopened, or the connection dropped) */}
-                          {message.generatingVideo && message.content ? <VideoProgress label={message.videoLabel} startedAt={message.videoStartedAt} /> : null}
-                          {(message.reasoning || message.thinking) && (
-                            <ThinkingBlock
-                              reasoning={message.reasoning}
-                              isThinking={isStreamingThis && !message.content}
-                              thinkingMs={message.thinkingMs}
-                            />
-                          )}
-                          {/* The saved "being created" note is replaced by the live progress above */}
-                          {!message.generatingVideo && (
-                            <AssistantText
-                              message={message}
-                              onOpenArtifact={(art) => {
-                                onSelectArtifact(art);
-                                if (!isArtifactPanelOpen) onToggleArtifactPanel();
-                              }}
-                            />
-                          )}
-                          {message.sources?.length ? <SourceList sources={message.sources} /> : null}
-                          </>
-                        )}
-
-                      </div>
-
-                      {/* Micro actions under assistant response (once the answer is done) */}
-                      {!isUser && message.content && !isStreamingThis && (
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-2 text-xs text-gray-400 dark:text-zinc-500">
-                          <button
-                            onClick={() => handleCopyMessage(message.id, message.content)}
-                            className="flex items-center gap-1 hover:text-gray-900 dark:hover:text-zinc-100 transition-colors p-1 rounded-md"
-                            title="Copy response"
-                          >
-                            {copiedMsgId === message.id ? (
-                              <Check className="w-3.5 h-3.5 text-orange-500" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" />
-                            )}
-                            <span className={`text-[11px] ${copiedMsgId === message.id ? 'text-orange-600 dark:text-orange-400 font-medium' : ''}`}>
-                              {copiedMsgId === message.id ? 'Copied' : 'Copy'}
-                            </span>
-                          </button>
-
-                          {/* Thumbs up / down, like ChatGPT (saved replies only; clicking again takes it back) */}
-                          {onFeedback && !message.isError && (message.savedId || !message.id.startsWith('msg-')) && (
-                            <>
-                              <span>·</span>
-                              {(['up', 'down'] as const).map((rating) => {
-                                const Icon = rating === 'up' ? ThumbsUp : ThumbsDown;
-                                const chosen = message.feedback === rating;
-                                const label = rating === 'up' ? 'Good response' : 'Bad response';
-                                return (
-                                  <button
-                                    key={rating}
-                                    onClick={() => onFeedback(message, chosen ? null : rating)}
-                                    title={label}
-                                    aria-label={label}
-                                    aria-pressed={chosen}
-                                    className={`p-1 rounded-md transition-colors ${
-                                      chosen
-                                        ? 'text-gray-900 dark:text-zinc-100'
-                                        : 'hover:text-gray-900 dark:hover:text-zinc-100'
-                                    }`}
-                                  >
-                                    <Icon className={`w-3.5 h-3.5 ${chosen ? 'fill-current' : ''}`} />
-                                  </button>
-                                );
-                              })}
-                            </>
-                          )}
-
-                          {/* Regenerate only makes sense for the latest answer */}
-                          {onRegenerate && index === messages.length - 1 && (
-                            <>
-                              <span>·</span>
-                              <button
-                                onClick={onRegenerate}
-                                disabled={isLoading}
-                                className="flex items-center gap-1 hover:text-gray-900 dark:hover:text-zinc-100 transition-colors p-1 rounded-md disabled:opacity-40"
-                                title="Regenerate response"
-                              >
-                                <RotateCcw className="w-3.5 h-3.5" />
-                                <span className="text-[11px]">Regenerate</span>
-                              </button>
-                            </>
-                          )}
-
-                          <span>·</span>
-
-                          <span className="text-[11px] text-gray-400 dark:text-zinc-500">
-                            {message.timestamp}
-                          </span>
-                        </div>
-                      )}
-
-                      {/* Routing notice, e.g. the plan's budget limited which model could answer */}
-                      {!isUser && message.notice && (
-                        <div className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-lg px-2.5 py-1.5">
-                          {message.notice}
-                        </div>
-                      )}
-
-                      {/* User message: copy (on hover, like ChatGPT) and timestamp */}
-                      {isUser && (
-                        <div className="flex items-center gap-1 mt-1 mr-1 text-[10px] text-gray-400 dark:text-zinc-500">
-                          {message.content && (
-                            <button
-                              onClick={() => handleCopyMessage(message.id, message.content)}
-                              title="Copy message"
-                              aria-label="Copy message"
-                              className="p-1 rounded-md hover:text-gray-900 dark:hover:text-zinc-100 transition-opacity md:opacity-0 md:group-hover/msg:opacity-100 focus-visible:opacity-100"
-                            >
-                              {copiedMsgId === message.id ? (
-                                <Check className="w-3.5 h-3.5 text-orange-500" />
-                              ) : (
-                                <Copy className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                          )}
-                          {message.timestamp}
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                    {isLoadingEarlier ? 'Loading…' : 'Load earlier messages'}
+                  </button>
+                </div>
+              )}
+              {messages.map((message, index) => {
+                const isLast = index === messages.length - 1;
+                return (
+                  <MessageRow
+                    key={message.id}
+                    message={message}
+                    isStreamingThis={!!isLoading && isLast}
+                    // Only the latest answer can be regenerated (and is disabled while loading)
+                    isLoading={isLast && !!isLoading}
+                    onRegenerate={isLast ? onRegenerate : undefined}
+                    copied={copiedMsgId === message.id}
+                    onCopy={handleCopyMessage}
+                    onFeedback={onFeedback ? handleFeedback : undefined}
+                    onOpenArtifact={handleOpenArtifact}
+                  />
                 );
               })}
 
@@ -933,11 +1035,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                         )}
                       </div>
                     ) : (
-                      <div className="flex items-center gap-1 h-7" role="status" aria-label="Leo is responding">
-                        <span className="typing-dot" />
-                        <span className="typing-dot" style={{ animationDelay: '150ms' }} />
-                        <span className="typing-dot" style={{ animationDelay: '300ms' }} />
-                      </div>
+                      <WorkingStatus label={messages[messages.length - 1]?.statusLabel} since={messages[messages.length - 1]?.pendingSince} />
                     )}
                   </div>
                 )}

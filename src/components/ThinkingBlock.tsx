@@ -7,6 +7,8 @@ interface ThinkingBlockProps {
   reasoning?: string;
   isThinking: boolean; // still thinking: no answer text yet
   thinkingMs?: number;
+  // What Leo is working on, shown instead of "Thinking" ("Solving your Sudoku")
+  label?: string;
 }
 
 function formatDuration(ms?: number) {
@@ -17,7 +19,7 @@ function formatDuration(ms?: number) {
 
 // Claude / ChatGPT style: a shimmering "Thinking" label while the model reasons, which
 // collapses into "Thought for Xs" once the answer starts. Click to read the full thinking.
-export const ThinkingBlock: React.FC<ThinkingBlockProps> = ({ reasoning, isThinking, thinkingMs }) => {
+export const ThinkingBlock: React.FC<ThinkingBlockProps> = ({ reasoning, isThinking, thinkingMs, label }) => {
   const [expanded, setExpanded] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const hasText = !!reasoning?.trim();
@@ -38,7 +40,7 @@ export const ThinkingBlock: React.FC<ThinkingBlockProps> = ({ reasoning, isThink
         aria-expanded={expanded}
       >
         {isThinking ? (
-          <span className="thinking-shimmer font-medium">Thinking</span>
+          <span className="thinking-shimmer font-medium">{label || 'Thinking'}</span>
         ) : (
           <span className="font-medium">Thought for {formatDuration(thinkingMs)}</span>
         )}

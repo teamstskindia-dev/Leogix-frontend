@@ -98,6 +98,25 @@ interface ApiMessage {
   feedback?: 'up' | 'down';
 }
 
+/** Saved messages as the chat view shows them. */
+function toChatMessages(raw: unknown): ChatMessage[] {
+  const apiMessages: ApiMessage[] = Array.isArray(raw) ? raw : [];
+  return apiMessages
+    .filter((m) => m.role === 'user' || m.role === 'assistant')
+    .map((m) => ({
+      id: m.id,
+      role: m.role as ChatMessage['role'],
+      content: m.content,
+      tokenCount: m.tokens ?? undefined,
+      sources: Array.isArray(m.sources) && m.sources.length ? m.sources : undefined,
+      attachments: Array.isArray(m.attachments) && m.attachments.length ? m.attachments : undefined,
+      ...(m.videoPending ? { generatingVideo: true, videoStartedAt: Date.parse(m.createdAt) } : {}),
+      ...(m.feedback ? { feedback: m.feedback } : {}),
+      timestamp: formatTime(m.createdAt),
+      artifacts: m.role === 'assistant' ? extractArtifacts(m.content, m.id) : undefined,
+    }));
+}
+
 type Route = { chat?: string; project?: string; library?: boolean };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -200,6 +219,10 @@ function LeogixApp() {
   // Chats already opened in this visit, so switching back to one is instant
   const conversationCacheRef = useRef(new Map<string, ChatMessage[]>());
   const [isConversationLoading, setIsConversationLoading] = useState(false);
+  // The open chat has older messages than the ones loaded (long chats load the latest page only)
+  const [hasEarlier, setHasEarlier] = useState(false);
+  const [isLoadingEarlier, setIsLoadingEarlier] = useState(false);
+  const hasEarlierRef = useRef(new Map<string, boolean>());
   const loadRequestRef = useRef(0);
   const guestRepliesRef = useRef(0);
   const guestNudgeShownRef = useRef(false);
@@ -214,6 +237,7 @@ function LeogixApp() {
     loadRequestRef.current++;
     setActiveSessionId('');
     setChatMessages([]);
+    setHasEarlier(false);
     setActiveArtifact(null);
     setIsArtifactPanelOpen(false);
   }, [stopStreaming]);
@@ -303,21 +327,14 @@ function LeogixApp() {
         // Ignore the response if the user already clicked another chat
         if (requestId !== loadRequestRef.current) return;
 
-        const apiMessages: ApiMessage[] = Array.isArray(data?.messages) ? data.messages : [];
-        const loaded: ChatMessage[] = apiMessages
-          .filter((m) => m.role === 'user' || m.role === 'assistant')
-          .map((m) => ({
-            id: m.id,
-            role: m.role as ChatMessage['role'],
-            content: m.content,
-            tokenCount: m.tokens ?? undefined,
-            sources: Array.isArray(m.sources) && m.sources.length ? m.sources : undefined,
-            attachments: Array.isArray(m.attachments) && m.attachments.length ? m.attachments : undefined,
-            ...(m.videoPending ? { generatingVideo: true, videoStartedAt: Date.parse(m.createdAt) } : {}),
-            ...(m.feedback ? { feedback: m.feedback } : {}),
-            timestamp: formatTime(m.createdAt),
-            artifacts: m.role === 'assistant' ? extractArtifacts(m.content, m.id) : undefined,
-          }));
+        const fresh = toChatMessages(data?.messages);
+        // A refresh brings the latest page only: older messages the user already loaded stay
+        const shown = conversationCacheRef.current.get(conversationId) ?? [];
+        const at = fresh.length ? shown.findIndex((m) => m.id === fresh[0].id) : -1;
+        const loaded = at > 0 ? [...shown.slice(0, at), ...fresh] : fresh;
+        const hasMore = at > 0 ? (hasEarlierRef.current.get(conversationId) ?? !!data?.hasMore) : !!data?.hasMore;
+        hasEarlierRef.current.set(conversationId, hasMore);
+        setHasEarlier(hasMore);
         conversationCacheRef.current.set(conversationId, loaded);
         setChatMessages(loaded);
       } catch (err) {
@@ -339,6 +356,39 @@ function LeogixApp() {
     },
     [authHeaders, logout]
   );
+
+  // "Load earlier messages": the page before the oldest saved message, put in front
+  const loadEarlierMessages = useCallback(async () => {
+    const conversationId = activeSessionId;
+    const oldest = chatMessages.find((m) => !m.id.startsWith('msg-') && !m.id.startsWith('err-'));
+    if (!conversationId || !oldest || isLoadingEarlier) return;
+    setIsLoadingEarlier(true);
+    try {
+      const res = await fetchWithRetry(
+        `/api/conversations/${encodeURIComponent(conversationId)}?before=${encodeURIComponent(oldest.id)}`,
+        { headers: authHeaders },
+      );
+      if (res.status === 401) {
+        logout();
+        return;
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const older = toChatMessages(data?.messages);
+      hasEarlierRef.current.set(conversationId, !!data?.hasMore);
+      setHasEarlier(!!data?.hasMore);
+      setChatMessages((prev) => {
+        // Another chat was opened meanwhile, or the page was already added
+        if (prev[0]?.id !== chatMessages[0]?.id) return prev;
+        const seen = new Set(prev.map((m) => m.id));
+        return [...older.filter((m) => !seen.has(m.id)), ...prev];
+      });
+    } catch (err) {
+      console.error('Error loading earlier messages:', err);
+    } finally {
+      setIsLoadingEarlier(false);
+    }
+  }, [activeSessionId, chatMessages, isLoadingEarlier, authHeaders, logout]);
 
   // Keep the cache in step with what's on screen (new messages, finished answers)
   useEffect(() => {
@@ -448,11 +498,19 @@ function LeogixApp() {
     };
     const assistantMsgId = `msg-${uuid()}`;
     const startedAt = Date.now();
+    // Until the server says what it is doing, the page says it from what was sent
+    const sentFiles = regenerate ? chatMessages[lastUserIndex]?.attachments ?? [] : files;
     const placeholder: ChatMessage = {
       id: assistantMsgId,
       role: 'assistant',
       content: '',
       timestamp: formatTime(),
+      pendingSince: startedAt,
+      ...(sentFiles.some((f) => f.kind === 'image')
+        ? { statusLabel: 'Looking at your image' }
+        : sentFiles.length
+          ? { statusLabel: 'Reading your file' }
+          : {}),
       // Revealed with a typing effect as it streams in
       animate: true,
     };
@@ -471,6 +529,27 @@ function LeogixApp() {
     let answeringAttempt: number | undefined;
     // A video keeps being made on the server even if this connection drops
     let makingVideo = false;
+    // Tokens arrive many times per frame: they are collected and drawn once per frame, so a long
+    // answer doesn't re-render the whole chat for every few characters. Any other update first
+    // draws what is waiting, so the order of changes is kept.
+    let pending: Partial<ChatMessage> | null = null;
+    let frame = 0;
+    const flush = () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      if (!pending) return;
+      const patch = pending;
+      pending = null;
+      updateMessage(assistantMsgId, patch);
+    };
+    const queue = (patch: Partial<ChatMessage>) => {
+      pending = { ...pending, ...patch };
+      if (!frame) frame = requestAnimationFrame(flush);
+    };
+    const update = (patch: Partial<ChatMessage>) => {
+      flush();
+      updateMessage(assistantMsgId, patch);
+    };
     try {
       const res = await fetch('/api/chat/stream', {
         method: 'POST',
@@ -515,7 +594,7 @@ function LeogixApp() {
         chunk?: string;
         title?: string;
         meta?: { attempt: number; notice?: string };
-        status?: 'searching' | 'generating_image' | 'generating_video' | 'thinking';
+        status?: 'searching' | 'generating_image' | 'generating_video' | 'thinking' | 'working';
         label?: string;
         sources?: { title: string; url: string }[];
         images?: Attachment[];
@@ -527,7 +606,7 @@ function LeogixApp() {
         messageId?: string;
       }>(res.body)) {
         // The id the reply was saved under, so it can be rated right away
-        if (event.messageId) updateMessage(assistantMsgId, { savedId: event.messageId });
+        if (event.messageId) update({ savedId: event.messageId });
         if (event.title && conversationId) {
           updateSession(conversationId, { title: event.title });
         }
@@ -538,28 +617,30 @@ function LeogixApp() {
             thinkingStartedAt = undefined;
           }
           answeringAttempt = event.meta.attempt;
-          updateMessage(assistantMsgId, { notice: event.meta.notice, reasoning });
+          update({ notice: event.meta.notice, reasoning });
         }
-        if (event.status === 'searching') updateMessage(assistantMsgId, { searching: true });
-        if (event.status === 'generating_image') updateMessage(assistantMsgId, { generatingImage: true, ...(event.label ? { imageLabel: event.label } : {}) });
+        if (event.status === 'searching') update({ searching: true });
+        if (event.status === 'generating_image') update({ generatingImage: true, ...(event.label ? { imageLabel: event.label } : {}) });
         if (event.status === 'thinking') {
           thinkingStartedAt ??= Date.now();
-          updateMessage(assistantMsgId, { thinking: true });
+          update({ thinking: true, ...(event.label ? { statusLabel: event.label } : {}) });
         }
+        // What Leo is doing before the first words ("Writing the code", "Still working on it")
+        if (event.status === 'working' && event.label) update({ statusLabel: event.label });
         if (event.status === 'generating_video') {
           makingVideo = true;
-          updateMessage(assistantMsgId, { generatingVideo: true, videoStartedAt: startedAt, ...(event.label ? { videoLabel: event.label } : {}) });
+          update({ generatingVideo: true, videoStartedAt: startedAt, ...(event.label ? { videoLabel: event.label } : {}) });
         }
-        if (event.images) updateMessage(assistantMsgId, { attachments: event.images, generatingImage: false });
+        if (event.images) update({ attachments: event.images, generatingImage: false });
         if (event.videos) {
           makingVideo = false;
-          updateMessage(assistantMsgId, { attachments: event.videos, generatingVideo: false });
+          update({ attachments: event.videos, generatingVideo: false });
         }
-        if (event.sources) updateMessage(assistantMsgId, { sources: event.sources });
+        if (event.sources) update({ sources: event.sources });
         if (event.reasoning) {
           thinkingStartedAt ??= Date.now();
           reasoning += event.reasoning;
-          updateMessage(assistantMsgId, { reasoning });
+          queue({ reasoning });
         }
         if (event.chunk) {
           // First answer token ends the "Thinking" phase
@@ -567,7 +648,7 @@ function LeogixApp() {
             !accumulated && thinkingStartedAt ? Date.now() - thinkingStartedAt : undefined;
           accumulated += event.chunk;
           makingVideo = false;
-          updateMessage(assistantMsgId, { content: accumulated, searching: false, generatingImage: false, generatingVideo: false, ...(thinkingMs ? { thinkingMs } : {}) });
+          queue({ content: accumulated, searching: false, generatingImage: false, generatingVideo: false, ...(thinkingMs ? { thinkingMs } : {}) });
         }
         if (event.error) streamError = event.error;
         if (event.truncated) truncated = true;
@@ -575,12 +656,12 @@ function LeogixApp() {
       }
 
       if (streamError && !accumulated) {
-        updateMessage(assistantMsgId, errorMessage(assistantMsgId, streamError));
+        update(errorMessage(assistantMsgId, streamError));
         return;
       }
 
       const artifacts = extractArtifacts(accumulated, assistantMsgId);
-      updateMessage(assistantMsgId, {
+      update({
         content: accumulated,
         artifacts,
         latencyMs: Date.now() - startedAt,
@@ -603,6 +684,7 @@ function LeogixApp() {
         }
       }
     } catch (err) {
+      flush();
       if (abortController.signal.aborted) {
         // User pressed stop / switched chats: keep the partial answer
         if (!accumulated) {
@@ -620,6 +702,7 @@ function LeogixApp() {
           : errorMessage(assistantMsgId, 'Could not reach Ask Leo. Check your connection and try again.')
       );
     } finally {
+      flush();
       if (streamAbortRef.current === abortController) streamAbortRef.current = null;
       setIsLoading(false);
       void refreshUsage();
@@ -769,6 +852,7 @@ function LeogixApp() {
     // otherwise show a loading skeleton, never the empty "new chat" screen
     const cached = conversationCacheRef.current.get(id);
     setChatMessages(cached ?? []);
+    setHasEarlier(!!cached && !!hasEarlierRef.current.get(id));
     setIsConversationLoading(!cached);
     setActiveArtifact(null);
     setIsArtifactPanelOpen(false);
@@ -974,6 +1058,9 @@ function LeogixApp() {
             onToggleArtifactPanel={() => setIsArtifactPanelOpen(!isArtifactPanelOpen)}
             isLoading={isLoading}
             isConversationLoading={isConversationLoading}
+            hasEarlierMessages={!!activeSessionId && hasEarlier}
+            isLoadingEarlier={isLoadingEarlier}
+            onLoadEarlier={loadEarlierMessages}
             emptyState={
               activeProject && !activeSessionId ? (
                 <ProjectOverview
