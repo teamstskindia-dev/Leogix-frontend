@@ -449,6 +449,22 @@ function Empty({ text, cols }: { text: string; cols: number }) {
   );
 }
 
+function TableSkeletonRows({ cols, rows = 5 }: { cols: number; rows?: number }) {
+  return (
+    <>
+      {Array.from({ length: rows }).map((_, r) => (
+        <tr key={r} className="animate-pulse">
+          {Array.from({ length: cols }).map((__, c) => (
+            <td key={c} className={td}>
+              <div className={`h-3.5 rounded bg-zinc-200/70 dark:bg-zinc-800 ${c === 0 ? 'w-28' : c === cols - 1 ? 'w-14' : 'w-20'}`} />
+            </td>
+          ))}
+        </tr>
+      ))}
+    </>
+  );
+}
+
 const formatBytes = (bytes: number) => {
   if (!bytes) return '0 B';
   if (bytes < 1024) return `${bytes} B`;
@@ -1544,6 +1560,7 @@ export function AdminDashboard() {
             </td>
           </tr>
         )}
+        {loading && rows.length === 0 && <TableSkeletonRows cols={9} />}
         {!loading && rows.length === 0 && <Empty text="No users found." cols={9} />}
       </tbody>
     </table>
@@ -1593,6 +1610,7 @@ export function AdminDashboard() {
             </td>
           </tr>
         ))}
+        {loading && modelSpend.length === 0 && <TableSkeletonRows cols={6} />}
         {overview && modelSpend.length === 0 && <Empty text="No AI answers in this period." cols={6} />}
       </tbody>
     </table>
@@ -1645,7 +1663,9 @@ export function AdminDashboard() {
                   title={
                     `pgvector prompt type, similarity ${r.promptTypeSimilarity != null ? r.promptTypeSimilarity.toFixed(2) : '?'}. ` +
                     (r.promptTypeRouted
-                      ? 'One of its five models answered.'
+                      ? r.taskType === 'image_generation'
+                        ? 'Kind of picture: its best-scoring image model the plan allows made it.'
+                        : 'One of its five models answered.'
                       : 'None of its models was allowed for this request (plan, budget or task quality), so the task rules chose.')
                   }
                 >
@@ -1653,7 +1673,7 @@ export function AdminDashboard() {
                   {!r.promptTypeRouted && <span className="text-amber-600 dark:text-amber-400"> (rules)</span>}
                 </span>
               ) : (
-                <span title="No prompt type matched (or an image / video request): the task rules chose the model">{r.taskType}</span>
+                <span title="No prompt type matched (or a video request): the task rules (for pictures, the planner) chose the model">{r.taskType}</span>
               )}
               <span className="block text-[11px] text-zinc-400">
                 {r.promptType ? `${r.taskType} · ` : ''}
@@ -1686,6 +1706,7 @@ export function AdminDashboard() {
             </td>
           </tr>
         ))}
+        {loading && rows.length === 0 && <TableSkeletonRows cols={10} />}
         {!loading && rows.length === 0 && <Empty text="No AI answers in this period." cols={10} />}
       </tbody>
     </table>
@@ -1893,6 +1914,13 @@ export function AdminDashboard() {
     return (
       <div className="space-y-6">
         {/* Wallet Balance & Key Metric Cards */}
+        {walletLoading && !walletData && !txSummary ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4 animate-pulse">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="h-28 rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#18181b]" />
+            ))}
+          </div>
+        ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
           <StatCard
             label="Current Wallet Balance"
@@ -1939,6 +1967,7 @@ export function AdminDashboard() {
             tone="bg-violet-100 text-violet-600 dark:bg-violet-950/60 dark:text-violet-400"
           />
         </div>
+        )}
 
         {/* Dedicated Recharge & Deduction Summary Banner */}
         <div className="rounded-2xl border border-zinc-200 bg-linear-to-r from-zinc-50 via-white to-zinc-50/50 p-5 dark:border-zinc-800 dark:from-zinc-900/60 dark:via-zinc-900/30 dark:to-zinc-900/60 shadow-xs">
@@ -2211,6 +2240,7 @@ export function AdminDashboard() {
                     </tr>
                   );
                 })}
+                {txLoading && transactions.length === 0 && <TableSkeletonRows cols={8} />}
                 {!txLoading && transactions.length === 0 && <Empty text="No wallet transactions found for this period." cols={8} />}
               </tbody>
             </table>
@@ -2296,7 +2326,13 @@ export function AdminDashboard() {
 
   const mediaSection = (
     <div className="space-y-6">
-      {mediaStats && (
+      {mediaLoading && !mediaStats ? (
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5 animate-pulse">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <div key={i} className="h-28 rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#18181b]" />
+          ))}
+        </div>
+      ) : mediaStats && (
         <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
           <StatCard
             label="Total generated"
@@ -2643,10 +2679,17 @@ export function AdminDashboard() {
             )}
 
             {loading && !overview ? (
-              <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <div key={i} className="h-28 animate-pulse rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#18181b]" />
-                ))}
+              <div className="space-y-6 animate-pulse" aria-busy="true" aria-label="Loading dashboard">
+                <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
+                  {Array.from({ length: 5 }).map((_, i) => (
+                    <div key={i} className="h-28 rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#18181b]" />
+                  ))}
+                </div>
+                <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+                  <div className="h-64 rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#18181b]" />
+                  <div className="h-64 rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#18181b]" />
+                </div>
+                <div className="h-72 rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#18181b]" />
               </div>
             ) : (
               <>
