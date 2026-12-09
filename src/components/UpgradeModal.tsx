@@ -201,6 +201,22 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({ isOpen, onClose }) =
               More messages and our most capable models for hard questions.
             </p>
 
+            {!plans ? (
+              <div className="mt-6 grid sm:grid-cols-2 gap-4 animate-pulse" aria-busy="true" aria-label="Loading plans">
+                {[0, 1].map((i) => (
+                  <div key={i} className="rounded-2xl border border-zinc-200 dark:border-zinc-800 p-5 space-y-4">
+                    <div className="h-5 w-16 rounded bg-zinc-200 dark:bg-zinc-800" />
+                    <div className="h-8 w-28 rounded bg-zinc-200 dark:bg-zinc-800" />
+                    <div className="space-y-2.5 pt-2">
+                      <div className="h-3.5 w-full rounded bg-zinc-200 dark:bg-zinc-800" />
+                      <div className="h-3.5 w-5/6 rounded bg-zinc-200 dark:bg-zinc-800" />
+                      <div className="h-3.5 w-3/4 rounded bg-zinc-200 dark:bg-zinc-800" />
+                    </div>
+                    <div className="h-10 w-full rounded-xl bg-zinc-200 dark:bg-zinc-800 mt-4" />
+                  </div>
+                ))}
+              </div>
+            ) : (
             <div className="mt-6 grid sm:grid-cols-2 gap-4">
               {/* Free */}
               <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 p-5 flex flex-col">
@@ -270,6 +286,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({ isOpen, onClose }) =
                 )}
               </div>
             </div>
+            )}
 
             {plans?.paymentsEnabled === false && (
               <p className="mt-4 text-center text-xs text-zinc-500">Payments aren&apos;t enabled yet. Please check back soon.</p>

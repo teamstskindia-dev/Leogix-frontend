@@ -72,7 +72,14 @@ export const MemoryPanel: React.FC = () => {
       {error && <p className="text-rose-600 dark:text-rose-400">{error}</p>}
 
       {items === null ? (
-        <p className="text-gray-500 dark:text-zinc-400">Loading…</p>
+        <ul className="divide-y divide-gray-100 dark:divide-zinc-800 rounded-xl border border-gray-200 dark:border-zinc-800 animate-pulse" aria-busy="true" aria-label="Loading memories">
+          {['w-3/4', 'w-2/3', 'w-4/5'].map((w, i) => (
+            <li key={i} className="flex items-center justify-between gap-3 px-3.5 py-3">
+              <div className={`h-3.5 ${w} rounded bg-gray-100 dark:bg-zinc-800`} />
+              <div className="h-4 w-4 rounded bg-gray-100 dark:bg-zinc-800 shrink-0" />
+            </li>
+          ))}
+        </ul>
       ) : items.length === 0 ? (
         <p className="rounded-xl border border-dashed border-gray-200 dark:border-zinc-700 p-4 text-center text-gray-500 dark:text-zinc-400">
           Nothing saved yet. Try telling Leo: &quot;Call me buddy&quot;.

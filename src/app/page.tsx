@@ -218,6 +218,7 @@ function LeogixApp() {
   const streamAbortRef = useRef<AbortController | null>(null);
   // Chats already opened in this visit, so switching back to one is instant
   const conversationCacheRef = useRef(new Map<string, ChatMessage[]>());
+  const [isSessionsLoading, setIsSessionsLoading] = useState(false);
   const [isConversationLoading, setIsConversationLoading] = useState(false);
   // The open chat has older messages than the ones loaded (long chats load the latest page only)
   const [hasEarlier, setHasEarlier] = useState(false);
@@ -264,6 +265,9 @@ function LeogixApp() {
 
     let cancelled = false;
     (async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+      setIsSessionsLoading(true);
       try {
         const res = await fetchWithRetry('/api/conversations', { headers: authHeaders }, 4);
         if (res.status === 401) {
@@ -296,6 +300,8 @@ function LeogixApp() {
         );
       } catch (err) {
         console.error('Error fetching conversations:', err);
+      } finally {
+        if (!cancelled) setIsSessionsLoading(false);
       }
     })();
 
@@ -966,6 +972,7 @@ function LeogixApp() {
           }
         }}
         sessions={sessions}
+        isLoadingSessions={isSessionsLoading}
         activeSessionId={activeSessionId}
         onSelectSession={(id) => {
           handleSelectSession(id);

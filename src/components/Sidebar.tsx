@@ -39,6 +39,7 @@ interface SidebarProps {
   currentMode?: AppMode;
   onSelectMode?: (mode: AppMode) => void;
   sessions: Session[];
+  isLoadingSessions?: boolean;
   activeSessionId: string;
   onSelectSession: (id: string) => void;
   onNewSession: () => void;
@@ -69,6 +70,7 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({
   sessions,
+  isLoadingSessions = false,
   activeSessionId,
   onSelectSession,
   onNewSession,
@@ -330,6 +332,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 activeSessionId={activeSessionId}
                 onOpen={openSearchResult}
               />
+            ) : (isAuthLoading || (user && isLoadingSessions && sessions.length === 0)) ? (
+              <div className="space-y-4 px-1 pt-1 animate-pulse" aria-busy="true" aria-label="Loading chats">
+                <div>
+                  <div className="h-3 w-12 rounded bg-gray-200/80 dark:bg-zinc-800 mx-1.5 mb-2" />
+                  <div className="space-y-1.5">
+                    {['w-4/5', 'w-2/3', 'w-11/12', 'w-3/4', 'w-1/2'].map((w, i) => (
+                      <div key={i} className="px-2 py-2 rounded-xl">
+                        <div className={`h-3.5 ${w} rounded bg-gray-200/70 dark:bg-zinc-800`} />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
             ) : groupedSessions.map(({ group, items }) => (
               <div key={group}>
                 <div className="text-xs font-semibold text-gray-500 dark:text-zinc-400 px-2.5 mb-1.5 flex items-center gap-1.5">
@@ -356,7 +371,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         ) : (
           <div className="space-y-1.5 flex flex-col items-center">
-            {sessions.slice(0, 6).map((session) => (
+            {(isAuthLoading || (user && isLoadingSessions && sessions.length === 0))
+              ? Array.from({ length: 4 }, (_, i) => (
+                  <div key={i} className="w-9 h-9 rounded-xl bg-gray-200/70 dark:bg-zinc-800 animate-pulse" />
+                ))
+              : sessions.slice(0, 6).map((session) => (
               <button
                 key={session.id}
                 onClick={() => onSelectSession(session.id)}
@@ -818,9 +837,21 @@ const SearchResults: React.FC<{
   onOpen: (id: string) => void;
 }> = ({ query, results, isSearching, failed, activeSessionId, onOpen }) => {
   if (results.length === 0) {
+    if (isSearching) {
+      return (
+        <div className="space-y-2 px-1 pt-1 animate-pulse" aria-busy="true" aria-label="Searching chats">
+          {['w-3/4', 'w-5/6', 'w-2/3'].map((w, i) => (
+            <div key={i} className="px-2.5 py-2.5 rounded-xl space-y-1.5">
+              <div className={`h-3.5 ${w} rounded bg-gray-200/80 dark:bg-zinc-800`} />
+              <div className="h-2.5 w-full rounded bg-gray-200/60 dark:bg-zinc-800/70" />
+            </div>
+          ))}
+        </div>
+      );
+    }
     return (
       <p className="px-2.5 py-6 text-center text-xs text-gray-500 dark:text-zinc-400">
-        {isSearching ? 'Searching…' : failed ? "Couldn't search right now. Please try again." : 'No chats found.'}
+        {failed ? "Couldn't search right now. Please try again." : 'No chats found.'}
       </p>
     );
   }
