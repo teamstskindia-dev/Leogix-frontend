@@ -474,25 +474,41 @@ function ChoiceRow<T extends string>({ label, options, value, onChange }: { labe
   );
 }
 
+const GeneratedImageCard: React.FC<{ img: Attachment }> = ({ img }) => {
+  const [loaded, setLoaded] = useState(false);
+  return (
+    <div className="group relative max-w-md overflow-hidden rounded-2xl border border-gray-200 dark:border-zinc-700 bg-gray-50 dark:bg-zinc-800">
+      {!loaded && (
+        <div className="h-64 w-64 max-w-[70vw] bg-gray-100 dark:bg-zinc-800 animate-pulse" aria-hidden="true" />
+      )}
+      <a href={attachmentUrl(img.id)} target="_blank" rel="noopener noreferrer" title="Open full size">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={attachmentUrl(img.id)}
+          alt="Image created by Leo"
+          onLoad={() => setLoaded(true)}
+          onError={() => setLoaded(true)}
+          className={`block h-auto w-full max-h-[32rem] object-contain transition-opacity duration-200 ${loaded ? 'opacity-100' : 'opacity-0 absolute inset-0'}`}
+        />
+      </a>
+      <a
+        href={attachmentDownloadUrl(img.id)}
+        download={img.name}
+        title="Download"
+        className="absolute right-2 top-2 flex items-center gap-1 rounded-lg bg-black/60 px-2 py-1 text-xs font-medium text-white opacity-0 backdrop-blur-sm transition-opacity hover:bg-black/75 group-hover:opacity-100 focus:opacity-100 [@media(pointer:coarse)]:opacity-100"
+      >
+        <Download className="h-3.5 w-3.5" />
+        Download
+      </a>
+    </div>
+  );
+};
+
 /** Pictures Leo created: shown large, open full size on click, with a download button. */
 const GeneratedImages: React.FC<{ images: Attachment[] }> = ({ images }) => (
   <div className="mb-3 flex flex-wrap gap-3">
     {images.map((img) => (
-      <div key={img.id} className="group relative max-w-md overflow-hidden rounded-2xl border border-gray-200 dark:border-zinc-700 bg-gray-50 dark:bg-zinc-800">
-        <a href={attachmentUrl(img.id)} target="_blank" rel="noopener noreferrer" title="Open full size">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={attachmentUrl(img.id)} alt="Image created by Leo" className="block h-auto w-full max-h-[32rem] object-contain" />
-        </a>
-        <a
-          href={attachmentDownloadUrl(img.id)}
-          download={img.name}
-          title="Download"
-          className="absolute right-2 top-2 flex items-center gap-1 rounded-lg bg-black/60 px-2 py-1 text-xs font-medium text-white opacity-0 backdrop-blur-sm transition-opacity hover:bg-black/75 group-hover:opacity-100 focus:opacity-100 [@media(pointer:coarse)]:opacity-100"
-        >
-          <Download className="h-3.5 w-3.5" />
-          Download
-        </a>
-      </div>
+      <GeneratedImageCard key={img.id} img={img} />
     ))}
   </div>
 );
@@ -966,15 +982,31 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
             /* Active Conversation Messages */
             <div ref={contentRef} className="max-w-3xl mx-auto space-y-6">
               {hasEarlierMessages && onLoadEarlier && (
-                <div className="flex justify-center">
-                  <button
-                    type="button"
-                    onClick={onLoadEarlier}
-                    disabled={isLoadingEarlier}
-                    className="text-xs font-medium text-gray-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-zinc-100 px-3 py-1.5 rounded-full border border-gray-200 dark:border-zinc-700 transition-colors disabled:opacity-50"
-                  >
-                    {isLoadingEarlier ? 'Loading…' : 'Load earlier messages'}
-                  </button>
+                <div className="space-y-4">
+                  {isLoadingEarlier && (
+                    <div className="space-y-4 py-2 animate-pulse" aria-busy="true" aria-label="Loading earlier messages">
+                      <div className="flex justify-end">
+                        <div className="h-9 w-2/5 rounded-3xl bg-gray-100 dark:bg-zinc-800" />
+                      </div>
+                      <div className="flex gap-3.5">
+                        <div className="w-7 h-7 rounded-xl bg-gray-100 dark:bg-zinc-800 shrink-0" />
+                        <div className="flex-1 space-y-2">
+                          <div className="h-3.5 w-4/5 rounded bg-gray-100 dark:bg-zinc-800" />
+                          <div className="h-3.5 w-3/5 rounded bg-gray-100 dark:bg-zinc-800" />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                  <div className="flex justify-center">
+                    <button
+                      type="button"
+                      onClick={onLoadEarlier}
+                      disabled={isLoadingEarlier}
+                      className="text-xs font-medium text-gray-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-zinc-100 px-3 py-1.5 rounded-full border border-gray-200 dark:border-zinc-700 transition-colors disabled:opacity-50"
+                    >
+                      {isLoadingEarlier ? 'Loading…' : 'Load earlier messages'}
+                    </button>
+                  </div>
                 </div>
               )}
               {messages.map((message, index) => {

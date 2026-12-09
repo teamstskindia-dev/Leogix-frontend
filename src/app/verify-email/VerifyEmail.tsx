@@ -43,7 +43,12 @@ export function VerifyEmail({ token }: { token: string }) {
 
   return (
     <AuthPageShell title={title} subtitle={subtitle}>
-      {state !== 'working' && (
+      {state === 'working' ? (
+        <div className="space-y-2.5 py-2 animate-pulse" aria-busy="true" aria-label="Verifying email">
+          <div className="h-3.5 w-3/4 mx-auto rounded bg-zinc-200 dark:bg-zinc-800" />
+          <div className="h-3.5 w-1/2 mx-auto rounded bg-zinc-200 dark:bg-zinc-800" />
+        </div>
+      ) : (
         <Link href="/" className="block text-center text-sm text-orange-600 dark:text-orange-400 hover:underline">
           Continue to Ask Leo
         </Link>

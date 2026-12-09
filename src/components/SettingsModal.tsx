@@ -214,7 +214,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, t
               <div>
                 <label className={sectionTitle}>Today&apos;s usage</label>
                 {!usage ? (
-                  <div className="text-gray-500 dark:text-zinc-400">Loading…</div>
+                  <div className="space-y-2 animate-pulse" aria-busy="true" aria-label="Loading usage">
+                    <div className="flex justify-between">
+                      <div className="h-3 w-28 rounded bg-gray-100 dark:bg-zinc-800" />
+                      <div className="h-3 w-20 rounded bg-gray-100 dark:bg-zinc-800" />
+                    </div>
+                    <div className="h-2 rounded-full bg-gray-100 dark:bg-zinc-800" />
+                  </div>
                 ) : daily?.limit ? (
                   <>
                     <div className="flex justify-between text-gray-600 dark:text-zinc-300 mb-1.5">
