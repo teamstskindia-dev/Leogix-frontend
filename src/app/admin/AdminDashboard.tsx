@@ -1442,11 +1442,22 @@ export function AdminDashboard() {
   const totals = overview?.totals;
   const modelSpend = overview?.byModel ?? [];
   const maxModelCost = modelSpend[0]?.costUsd ?? 0;
-  const users = (overview?.users ?? []).filter((u) => {
-    if (!userFilter.trim()) return true;
-    const term = userFilter.toLowerCase();
-    return u.email.toLowerCase().includes(term) || (u.name && u.name.toLowerCase().includes(term));
-  });
+  // Users tab: most recently active first; accounts with no activity in the period go last,
+  // newest sign-up first. The overview keeps the API's highest-spend order for topUsers below.
+  const users = (overview?.users ?? [])
+    .filter((u) => {
+      if (!userFilter.trim()) return true;
+      const term = userFilter.toLowerCase();
+      return u.email.toLowerCase().includes(term) || (u.name && u.name.toLowerCase().includes(term));
+    })
+    .sort((a, b) => {
+      const activeA = a.lastActiveAt ? Date.parse(a.lastActiveAt) : null;
+      const activeB = b.lastActiveAt ? Date.parse(b.lastActiveAt) : null;
+      if (activeA !== null && activeB !== null) return activeB - activeA;
+      if (activeA !== null) return -1;
+      if (activeB !== null) return 1;
+      return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+    });
   const topUsers = (overview?.users ?? []).filter((u) => u.costUsd > 0).slice(0, 5);
   const current = NAV.find((n) => n.id === section) ?? NAV[0];
 
@@ -2265,7 +2276,7 @@ export function AdminDashboard() {
   const usersSection = (
     <Panel
       title={`All users (${users.length})`}
-      subtitle="Highest spend first. Open a user's prompts to see what each answer cost."
+      subtitle="Most recently active first. Open a user's prompts to see what each answer cost."
       right={
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
