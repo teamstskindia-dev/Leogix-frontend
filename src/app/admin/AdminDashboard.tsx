@@ -209,6 +209,36 @@ const usd = (n: number | null | undefined) => {
   return `$${n.toFixed(n < 0.01 ? 5 : n < 1 ? 4 : 2)}`;
 };
 const num = (n: number | null | undefined) => (n === null || n === undefined ? '—' : n.toLocaleString());
+
+/**
+ * Videos are billed per second and images per picture, so their requests have no tokens (the
+ * usage box showed 0 / 0 / 0). What to show instead: the backend logs a video's shape and length
+ * as "16:9 4s" and an image's style ("photo") in `complexity`. Null for chat requests.
+ */
+function mediaCharge(taskType: string | undefined, style: string | undefined, cost: number | null | undefined) {
+  if (taskType === 'video_generation') {
+    const m = /^(\S+)\s+(\d+(?:\.\d+)?)s$/.exec(style?.trim() ?? '');
+    const seconds = m ? Number(m[2]) : null;
+    return {
+      note: 'Videos are billed per second of video, not per token.',
+      items: [
+        { label: 'Length', value: seconds ? `${seconds}s` : '—' },
+        { label: 'Shape', value: m?.[1] ?? '—' },
+        { label: 'Price per second', value: seconds && cost ? `${usd(cost / seconds)}/s` : '—' },
+      ],
+    };
+  }
+  if (taskType === 'image_generation') {
+    return {
+      note: 'Images are billed per picture, not per token.',
+      items: [
+        { label: 'Style', value: style?.trim() || '—' },
+        { label: 'Billed', value: 'Per image' },
+      ],
+    };
+  }
+  return null;
+}
 const compact = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `${(n / 1_000).toFixed(1)}K` : String(n));
 const dateTime = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
@@ -836,6 +866,7 @@ function UsageDetailsModal({
   const inputToks = details?.inputTokens;
   const outputToks = details?.outputTokens;
   const cost = details?.costUsd !== null && details?.costUsd !== undefined ? details.costUsd : details?.estCostUsd;
+  const media = mediaCharge(details?.taskType, details?.complexity, cost);
 
   return (
     <div
@@ -915,25 +946,39 @@ function UsageDetailsModal({
 
           <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
             <div className="flex items-center justify-between mb-3 border-b border-zinc-100 pb-2.5 dark:border-zinc-800">
-              <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">Charge & Token Consumption</span>
+              <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">{media ? 'Charge' : 'Charge & Token Consumption'}</span>
               <span className="text-base font-bold tabular-nums text-orange-600 dark:text-orange-400">{usd(cost)}</span>
             </div>
-            <div className="grid grid-cols-3 gap-3 text-center">
-              <div className="rounded-xl bg-zinc-50 p-2 dark:bg-zinc-800/60">
-                <span className="text-[10px] text-zinc-400">Input Tokens</span>
-                <div className="mt-0.5 text-xs font-semibold font-mono tabular-nums text-zinc-800 dark:text-zinc-200">{num(inputToks)}</div>
-              </div>
-              <div className="rounded-xl bg-zinc-50 p-2 dark:bg-zinc-800/60">
-                <span className="text-[10px] text-zinc-400">Output Tokens</span>
-                <div className="mt-0.5 text-xs font-semibold font-mono tabular-nums text-zinc-800 dark:text-zinc-200">{num(outputToks)}</div>
-              </div>
-              <div className="rounded-xl bg-zinc-50 p-2 dark:bg-zinc-800/60">
-                <span className="text-[10px] text-zinc-400">Total Tokens</span>
-                <div className="mt-0.5 text-xs font-semibold font-mono tabular-nums text-zinc-800 dark:text-zinc-200">
-                  {num((inputToks || 0) + (outputToks || 0))}
+            {media ? (
+              <>
+                <div className={`grid gap-3 text-center ${media.items.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                  {media.items.map((item) => (
+                    <div key={item.label} className="rounded-xl bg-zinc-50 p-2 dark:bg-zinc-800/60">
+                      <span className="text-[10px] text-zinc-400">{item.label}</span>
+                      <div className="mt-0.5 text-xs font-semibold font-mono tabular-nums text-zinc-800 dark:text-zinc-200">{item.value}</div>
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-2.5 text-[11px] text-zinc-500">{media.note}</p>
+              </>
+            ) : (
+              <div className="grid grid-cols-3 gap-3 text-center">
+                <div className="rounded-xl bg-zinc-50 p-2 dark:bg-zinc-800/60">
+                  <span className="text-[10px] text-zinc-400">Input Tokens</span>
+                  <div className="mt-0.5 text-xs font-semibold font-mono tabular-nums text-zinc-800 dark:text-zinc-200">{num(inputToks)}</div>
+                </div>
+                <div className="rounded-xl bg-zinc-50 p-2 dark:bg-zinc-800/60">
+                  <span className="text-[10px] text-zinc-400">Output Tokens</span>
+                  <div className="mt-0.5 text-xs font-semibold font-mono tabular-nums text-zinc-800 dark:text-zinc-200">{num(outputToks)}</div>
+                </div>
+                <div className="rounded-xl bg-zinc-50 p-2 dark:bg-zinc-800/60">
+                  <span className="text-[10px] text-zinc-400">Total Tokens</span>
+                  <div className="mt-0.5 text-xs font-semibold font-mono tabular-nums text-zinc-800 dark:text-zinc-200">
+                    {num((inputToks || 0) + (outputToks || 0))}
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
           </div>
 
           <div>
