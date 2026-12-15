@@ -95,6 +95,8 @@ interface ApiMessage {
   createdAt: string;
   // Leo is still making the video for this reply
   videoPending?: boolean;
+  // ...and it is a GIF
+  videoGif?: boolean;
   feedback?: 'up' | 'down';
 }
 
@@ -110,7 +112,9 @@ function toChatMessages(raw: unknown): ChatMessage[] {
       tokenCount: m.tokens ?? undefined,
       sources: Array.isArray(m.sources) && m.sources.length ? m.sources : undefined,
       attachments: Array.isArray(m.attachments) && m.attachments.length ? m.attachments : undefined,
-      ...(m.videoPending ? { generatingVideo: true, videoStartedAt: Date.parse(m.createdAt) } : {}),
+      ...(m.videoPending
+        ? { generatingVideo: true, videoStartedAt: Date.parse(m.createdAt), ...(m.videoGif ? { videoGif: true, videoLabel: 'Creating your GIF…' } : {}) }
+        : {}),
       ...(m.feedback ? { feedback: m.feedback } : {}),
       timestamp: formatTime(m.createdAt),
       artifacts: m.role === 'assistant' ? extractArtifacts(m.content, m.id) : undefined,
@@ -601,6 +605,7 @@ function LeogixApp() {
         title?: string;
         meta?: { attempt: number; notice?: string };
         status?: 'searching' | 'generating_image' | 'generating_video' | 'thinking' | 'working';
+        gif?: boolean;
         label?: string;
         sources?: { title: string; url: string }[];
         images?: Attachment[];
@@ -635,7 +640,7 @@ function LeogixApp() {
         if (event.status === 'working' && event.label) update({ statusLabel: event.label });
         if (event.status === 'generating_video') {
           makingVideo = true;
-          update({ generatingVideo: true, videoStartedAt: startedAt, ...(event.label ? { videoLabel: event.label } : {}) });
+          update({ generatingVideo: true, videoStartedAt: startedAt, ...(event.label ? { videoLabel: event.label } : {}), ...(event.gif ? { videoGif: true } : {}) });
         }
         // A picture that comes after the answer's text was drawn from that answer: it goes last
         if (event.images) update({ attachments: event.images, generatingImage: false, ...(accumulated ? { imagesAfterText: true } : {}) });

@@ -93,6 +93,8 @@ export interface ChatMessage {
   // A video clip is being made (its file arrives in `attachments`); takes 30 seconds to a few minutes
   generatingVideo?: boolean;
   videoLabel?: string;
+  // What is being made is a GIF, not a video (the progress text says so)
+  videoGif?: boolean;
   // When the clip was started, for the "0:42" timer
   videoStartedAt?: number;
   // Sent with "Create video": regenerating makes a video again (with the same shape)

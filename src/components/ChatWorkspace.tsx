@@ -134,7 +134,7 @@ const MessageRow = React.memo(function MessageRow({
               {!imagesLast && images.length ? <GeneratedImages images={images} /> : null}
               {message.attachments?.some((a) => a.kind === 'video') ? <GeneratedVideos videos={message.attachments.filter((a) => a.kind === 'video')} /> : null}
               {/* A saved reply whose clip is still being made (chat reopened, or the connection dropped) */}
-              {message.generatingVideo && message.content ? <VideoProgress label={message.videoLabel} startedAt={message.videoStartedAt} /> : null}
+              {message.generatingVideo && message.content ? <VideoProgress label={message.videoLabel} startedAt={message.videoStartedAt} gif={message.videoGif} /> : null}
               {(message.reasoning || message.thinking) && (
                 <ThinkingBlock
                   reasoning={message.reasoning}
@@ -432,20 +432,23 @@ function useElapsed(startedAt?: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/** A clip being made (30 seconds to a few minutes): label, timer and a placeholder frame. */
-const VideoProgress: React.FC<{ label?: string; startedAt?: number }> = ({ label, startedAt }) => {
+/** A clip or GIF being made (30 seconds to a few minutes): label, timer and a placeholder frame. */
+const VideoProgress: React.FC<{ label?: string; startedAt?: number; gif?: boolean }> = ({ label, startedAt, gif }) => {
   const elapsed = useElapsed(startedAt);
+  const fallback = gif ? 'Creating your GIF…' : 'Creating your video…';
   return (
-    <div className="flex flex-col gap-2 pt-1" role="status" aria-label="Creating your video">
+    <div className="flex flex-col gap-2 pt-1" role="status" aria-label={fallback.slice(0, -1)}>
       <div className="flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-zinc-300">
         <Clapperboard className="w-4 h-4 text-orange-500 animate-pulse" />
-        <span className="search-shimmer">{label ?? 'Creating your video…'}</span>
+        <span className="search-shimmer">{label ?? fallback}</span>
         <span className="tabular-nums text-xs font-normal text-gray-400 dark:text-zinc-500">{elapsed}</span>
       </div>
       <div className="relative aspect-video w-80 max-w-[70vw] overflow-hidden rounded-2xl border border-gray-200 dark:border-zinc-700 bg-gradient-to-br from-orange-100 via-gray-100 to-orange-50 dark:from-zinc-800 dark:via-zinc-900 dark:to-zinc-800 animate-pulse">
         <Film className="absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 text-gray-300 dark:text-zinc-600" />
       </div>
-      <span className="text-[11px] text-gray-400 dark:text-zinc-500">Videos take 1–2 minutes. You can leave this chat; the video will be saved here.</span>
+      <span className="text-[11px] text-gray-400 dark:text-zinc-500">
+        {gif ? 'GIFs take about a minute. You can leave this chat; the GIF will be saved here.' : 'Videos take 1–2 minutes. You can leave this chat; the video will be saved here.'}
+      </span>
     </div>
   );
 };
@@ -1086,7 +1089,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                       <img src="/logo-chart-transparent.png" alt="Ask Leo" className="w-full h-full object-contain" />
                     </div>
                     {messages[messages.length - 1]?.generatingVideo ? (
-                      <VideoProgress label={messages[messages.length - 1]?.videoLabel} startedAt={messages[messages.length - 1]?.videoStartedAt} />
+                      <VideoProgress label={messages[messages.length - 1]?.videoLabel} startedAt={messages[messages.length - 1]?.videoStartedAt} gif={messages[messages.length - 1]?.videoGif} />
                     ) : messages[messages.length - 1]?.generatingImage ? (
                       <ImageProgress label={messages[messages.length - 1]?.imageLabel} />
                     ) : messages[messages.length - 1]?.searching ? (
