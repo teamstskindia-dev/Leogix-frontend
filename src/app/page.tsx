@@ -637,7 +637,8 @@ function LeogixApp() {
           makingVideo = true;
           update({ generatingVideo: true, videoStartedAt: startedAt, ...(event.label ? { videoLabel: event.label } : {}) });
         }
-        if (event.images) update({ attachments: event.images, generatingImage: false });
+        // A picture that comes after the answer's text was drawn from that answer: it goes last
+        if (event.images) update({ attachments: event.images, generatingImage: false, ...(accumulated ? { imagesAfterText: true } : {}) });
         if (event.videos) {
           makingVideo = false;
           update({ attachments: event.videos, generatingVideo: false });

@@ -95,6 +95,11 @@ const MessageRow = React.memo(function MessageRow({
   onOpenArtifact,
 }: MessageRowProps) {
   const isUser = message.role === 'user';
+  const images = message.attachments?.filter((a) => a.kind === 'image') ?? [];
+  // A picture drawn from a full answer ("correct this and give the image") goes after that answer.
+  // Live, the stream says so; a saved reply can't, so a long text means a full answer (a picture's
+  // own short reply or check note stays under the picture's caption length).
+  const imagesLast = message.imagesAfterText ?? (message.content?.length ?? 0) > 400;
   // Placeholder reply with nothing yet: the "Thinking" indicator below the list covers it
   if (!isUser && !message.content && !message.reasoning && !message.thinking && !message.attachments?.length) return null;
     return (
@@ -126,7 +131,7 @@ const MessageRow = React.memo(function MessageRow({
               message.content ? <div className="whitespace-pre-wrap">{message.content}</div> : null
             ) : (
               <>
-              {message.attachments?.length ? <GeneratedImages images={message.attachments.filter((a) => a.kind === 'image')} /> : null}
+              {!imagesLast && images.length ? <GeneratedImages images={images} /> : null}
               {message.attachments?.some((a) => a.kind === 'video') ? <GeneratedVideos videos={message.attachments.filter((a) => a.kind === 'video')} /> : null}
               {/* A saved reply whose clip is still being made (chat reopened, or the connection dropped) */}
               {message.generatingVideo && message.content ? <VideoProgress label={message.videoLabel} startedAt={message.videoStartedAt} /> : null}
@@ -146,6 +151,9 @@ const MessageRow = React.memo(function MessageRow({
                 />
               )}
               {message.sources?.length ? <SourceList sources={message.sources} /> : null}
+              {/* A picture drawn from the answer above: its progress, then the picture, after the text */}
+              {isStreamingThis && message.generatingImage && message.content ? <ImageProgress label={message.imageLabel} /> : null}
+              {imagesLast && images.length ? <div className="mt-3"><GeneratedImages images={images} /></div> : null}
               </>
             )}
 
@@ -520,6 +528,25 @@ const GeneratedImageCard: React.FC<{ img: Attachment; onOpen: () => void }> = ({
 };
 
 /** Pictures Leo created: shown large, with a download button; a click opens them in the viewer on this page. */
+/**
+ * A picture being made: what is happening ("Creating…", "Checking the picture…", "Fixing the
+ * picture…") over a placeholder. Shown alone before any text, or under an answer the picture is
+ * drawn from.
+ */
+const ImageProgress: React.FC<{ label?: string }> = ({ label }) => (
+  <div className="flex flex-col gap-2 pt-1" role="status" aria-label={label ?? 'Creating your image'}>
+    <div className="flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-zinc-300">
+      <WandSparkles className="w-4 h-4 text-orange-500 animate-pulse" />
+      <span className="search-shimmer">{label ?? 'Creating your image…'}</span>
+    </div>
+    <div className="relative h-64 w-64 max-w-[70vw] overflow-hidden rounded-2xl border border-gray-200 dark:border-zinc-700 bg-gradient-to-br from-orange-100 via-gray-100 to-orange-50 dark:from-zinc-800 dark:via-zinc-900 dark:to-zinc-800 animate-pulse">
+      <ImageIcon className="absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 text-gray-300 dark:text-zinc-600" />
+    </div>
+    {/* Each picture is checked (and fixed once if needed) before it is shown */}
+    <span className="text-[11px] text-gray-400 dark:text-zinc-500">This can take up to a minute</span>
+  </div>
+);
+
 const GeneratedImages: React.FC<{ images: Attachment[] }> = ({ images }) => {
   const [viewing, setViewing] = useState<number | null>(null);
   if (!images.length) return null;
@@ -1061,17 +1088,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                     {messages[messages.length - 1]?.generatingVideo ? (
                       <VideoProgress label={messages[messages.length - 1]?.videoLabel} startedAt={messages[messages.length - 1]?.videoStartedAt} />
                     ) : messages[messages.length - 1]?.generatingImage ? (
-                      // Picture being created (about 10-30 seconds)
-                      <div className="flex flex-col gap-2 pt-1" role="status" aria-label="Creating your image">
-                        <div className="flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-zinc-300">
-                          <WandSparkles className="w-4 h-4 text-orange-500 animate-pulse" />
-                          <span className="search-shimmer">{messages[messages.length - 1]?.imageLabel ?? 'Creating your image…'}</span>
-                        </div>
-                        <div className="relative h-64 w-64 max-w-[70vw] overflow-hidden rounded-2xl border border-gray-200 dark:border-zinc-700 bg-gradient-to-br from-orange-100 via-gray-100 to-orange-50 dark:from-zinc-800 dark:via-zinc-900 dark:to-zinc-800 animate-pulse">
-                          <ImageIcon className="absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 text-gray-300 dark:text-zinc-600" />
-                        </div>
-                        <span className="text-[11px] text-gray-400 dark:text-zinc-500">This usually takes 10–30 seconds</span>
-                      </div>
+                      <ImageProgress label={messages[messages.length - 1]?.imageLabel} />
                     ) : messages[messages.length - 1]?.searching ? (
                       // Live web search in progress (news, prices, scores...)
                       <div className="flex flex-col gap-2 pt-1" role="status" aria-label="Searching the web">
