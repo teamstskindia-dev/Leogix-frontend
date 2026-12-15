@@ -40,6 +40,7 @@ import {
   uploadFile,
 } from '@/utils/attachments';
 import { ArtifactPanel } from './ArtifactPanel';
+import { ImageViewer } from './ImageViewer';
 import { MarkdownMessage } from './MarkdownMessage';
 import { ThinkingBlock } from './ThinkingBlock';
 import { WorkingStatus } from './WorkingStatus';
@@ -281,11 +282,22 @@ const SourceList: React.FC<{ sources: { title: string; url: string }[] }> = ({ s
 );
 
 /** Files sent with a user message: photos as thumbnails, other files as chips. */
-const MessageAttachments: React.FC<{ attachments: Attachment[] }> = ({ attachments }) => (
+const MessageAttachments: React.FC<{ attachments: Attachment[] }> = ({ attachments }) => {
+  // Photos open large on this page (like Leo's pictures), not in a new tab
+  const photos = attachments.filter((a) => a.kind === 'image');
+  const [viewing, setViewing] = useState<number | null>(null);
+  return (
   <div className="flex flex-wrap justify-end gap-2 mb-1.5">
     {attachments.map((a) =>
       a.kind === 'image' ? (
-        <a key={a.id} href={attachmentUrl(a.id)} target="_blank" rel="noopener noreferrer" title={a.name}>
+        <button
+          key={a.id}
+          type="button"
+          onClick={() => setViewing(photos.indexOf(a))}
+          title={a.name}
+          aria-label={`Open ${a.name}`}
+          className="rounded-2xl cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-400"
+        >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={attachmentUrl(a.id)}
@@ -293,7 +305,7 @@ const MessageAttachments: React.FC<{ attachments: Attachment[] }> = ({ attachmen
             loading="lazy"
             className="h-32 max-w-56 rounded-2xl object-cover border border-gray-200 dark:border-zinc-700 bg-gray-50 dark:bg-zinc-800"
           />
-        </a>
+        </button>
       ) : (
         <a
           key={a.id}
@@ -315,8 +327,10 @@ const MessageAttachments: React.FC<{ attachments: Attachment[] }> = ({ attachmen
         </a>
       )
     )}
+    {viewing !== null && <ImageViewer images={photos} index={viewing} onClose={() => setViewing(null)} />}
   </div>
-);
+  );
+};
 
 // ---------- "Create image" choices ----------
 
@@ -474,14 +488,15 @@ function ChoiceRow<T extends string>({ label, options, value, onChange }: { labe
   );
 }
 
-const GeneratedImageCard: React.FC<{ img: Attachment }> = ({ img }) => {
+const GeneratedImageCard: React.FC<{ img: Attachment; onOpen: () => void }> = ({ img, onOpen }) => {
   const [loaded, setLoaded] = useState(false);
   return (
     <div className="group relative max-w-md overflow-hidden rounded-2xl border border-gray-200 dark:border-zinc-700 bg-gray-50 dark:bg-zinc-800">
       {!loaded && (
         <div className="h-64 w-64 max-w-[70vw] bg-gray-100 dark:bg-zinc-800 animate-pulse" aria-hidden="true" />
       )}
-      <a href={attachmentUrl(img.id)} target="_blank" rel="noopener noreferrer" title="Open full size">
+      {/* Opens large on this page (download, copy, share, zoom there), not in a new tab */}
+      <button type="button" onClick={onOpen} title="Open" aria-label="Open image" className="block w-full cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-400">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={attachmentUrl(img.id)}
@@ -490,7 +505,7 @@ const GeneratedImageCard: React.FC<{ img: Attachment }> = ({ img }) => {
           onError={() => setLoaded(true)}
           className={`block h-auto w-full max-h-[32rem] object-contain transition-opacity duration-200 ${loaded ? 'opacity-100' : 'opacity-0 absolute inset-0'}`}
         />
-      </a>
+      </button>
       <a
         href={attachmentDownloadUrl(img.id)}
         download={img.name}
@@ -504,14 +519,19 @@ const GeneratedImageCard: React.FC<{ img: Attachment }> = ({ img }) => {
   );
 };
 
-/** Pictures Leo created: shown large, open full size on click, with a download button. */
-const GeneratedImages: React.FC<{ images: Attachment[] }> = ({ images }) => (
-  <div className="mb-3 flex flex-wrap gap-3">
-    {images.map((img) => (
-      <GeneratedImageCard key={img.id} img={img} />
-    ))}
-  </div>
-);
+/** Pictures Leo created: shown large, with a download button; a click opens them in the viewer on this page. */
+const GeneratedImages: React.FC<{ images: Attachment[] }> = ({ images }) => {
+  const [viewing, setViewing] = useState<number | null>(null);
+  if (!images.length) return null;
+  return (
+    <div className="mb-3 flex flex-wrap gap-3">
+      {images.map((img, i) => (
+        <GeneratedImageCard key={img.id} img={img} onOpen={() => setViewing(i)} />
+      ))}
+      {viewing !== null && <ImageViewer images={images} index={viewing} alt="Image created by Leo" onClose={() => setViewing(null)} />}
+    </div>
+  );
+};
 
 /** A file in the input box: uploading, ready to send, or failed. */
 interface PendingFile {
