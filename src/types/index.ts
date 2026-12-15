@@ -87,6 +87,9 @@ export interface ChatMessage {
   imageOptions?: { style?: string; aspectRatio?: string };
   // What is being made, e.g. "Creating a wide illustration…"
   imageLabel?: string;
+  // The picture was drawn from the answer above it ("correct this and give the image"): it is
+  // shown after the text, not before it
+  imagesAfterText?: boolean;
   // A video clip is being made (its file arrives in `attachments`); takes 30 seconds to a few minutes
   generatingVideo?: boolean;
   videoLabel?: string;
