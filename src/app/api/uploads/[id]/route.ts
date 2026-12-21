@@ -21,11 +21,15 @@ const PASS_HEADERS = [
  * it under its name. Pictures, videos and PDFs redirect to a short-lived signed storage link
  * (the backend checked it is the user's), so the bytes never pass through this server or the
  * backend's memory; other files, or when signing fails, are streamed through as before.
+ * ?raw=1 always streams them: a page script that reads the bytes (a photo going into a PowerPoint
+ * file) can't follow a link to another domain unless that domain allows it.
  */
 export async function GET(req: Request, { params }: Ctx) {
   const { id } = await params;
-  const download = new URL(req.url).searchParams.get('download') === '1';
-  try {
+  const { searchParams } = new URL(req.url);
+  const download = searchParams.get('download') === '1';
+  const raw = searchParams.get('raw') === '1';
+  if (!raw) try {
     const link = await fetch(`${BACKEND_URL}/uploads/${encodeURIComponent(id)}/link${download ? '?download=1' : ''}`, {
       headers: backendHeaders(req),
       cache: 'no-store',

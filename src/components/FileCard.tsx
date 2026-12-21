@@ -2,7 +2,9 @@
 
 import React, { useState } from 'react';
 import { ChevronDown, Download, FileSpreadsheet, FileText, LoaderCircle, Presentation, Sheet as SheetIcon } from 'lucide-react';
-import { buildFile, describeFile, fileName, FILE_TYPES, parseSheets, parseSlides, saveBlob, splitTitle, type FileType } from '@/utils/files';
+import { buildFile, describeFile, fileName, FILE_TYPES, parseSheets, saveBlob, splitTitle, type FileType } from '@/utils/files';
+import { attachmentUrl } from '@/utils/attachments';
+import { parseDeck, splitLead, type DeckSlide, type DeckTheme } from '@/utils/slides';
 
 const STYLE: Record<FileType, { icon: React.ElementType; tone: string }> = {
   xlsx: { icon: FileSpreadsheet, tone: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' },
@@ -52,15 +54,112 @@ const SheetPreview: React.FC<{ rows: string[][] }> = ({ rows }) => (
   </div>
 );
 
+/** One slide in small, in the deck's colours: what it says and shows, not its exact PowerPoint layout. */
+const SlidePreview: React.FC<{ slide: DeckSlide; theme: DeckTheme; n: number }> = ({ slide: s, theme: t, n }) => {
+  const cover = s.layout === 'cover';
+  const photo = s.photoId && (cover || s.layout === 'photo') ? s.photoId : undefined;
+  const ink = { color: `#${cover ? t.coverInk : t.ink}` };
+  const muted = { color: `#${cover ? t.coverMuted : t.muted}` };
+  const card = { backgroundColor: `#${t.card}` };
+  return (
+    <li className="flex aspect-video overflow-hidden rounded-lg border border-gray-200 dark:border-zinc-700" style={{ backgroundColor: `#${cover ? t.coverBackground : t.background}` }}>
+      <div className={`flex min-w-0 flex-1 flex-col gap-1.5 p-3 ${cover ? 'justify-center' : ''}`}>
+        <div className={`font-bold leading-tight line-clamp-2 ${cover ? 'text-sm' : 'text-xs'}`} style={ink}>
+          {s.title}
+        </div>
+        {s.subtitle && (
+          <div className="text-[10px] leading-snug line-clamp-2" style={muted}>
+            {s.subtitle}
+          </div>
+        )}
+        {s.layout === 'big-number' && (
+          <div className="flex items-baseline gap-2 rounded-md px-2 py-1" style={{ backgroundColor: `#${t.accent}`, color: `#${t.onAccent}` }}>
+            <span className="shrink-0 text-lg font-bold">{s.number}</span>
+            <span className="text-[10px] leading-snug line-clamp-2">{s.label}</span>
+          </div>
+        )}
+        {(s.layout === 'chart' || s.layout === 'table') && (
+          <table className="w-full rounded-md text-[9px]" style={{ ...card, ...muted }}>
+            <tbody>
+              {s.table.slice(0, 5).map((r, i) => (
+                <tr key={i} className={i === 0 ? 'font-semibold' : ''}>
+                  {r.slice(0, 4).map((c, j) => (
+                    <td key={j} className="max-w-24 truncate px-1.5 py-0.5">
+                      {c}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {s.layout === 'two-column' ? (
+          <div className="flex min-h-0 flex-1 gap-1.5">
+            {s.columns.slice(0, 3).map((c, i) => (
+              <div key={i} className="min-w-0 flex-1 overflow-hidden rounded-md p-1.5" style={card}>
+                <div className="truncate text-[10px] font-semibold" style={{ color: `#${t.accent}` }}>
+                  {c.heading}
+                </div>
+                {c.points.map((p, j) => (
+                  <div key={j} className="truncate text-[9px]" style={ink}>
+                    {p}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        ) : (
+          !cover && (
+            <ul className="min-h-0 space-y-0.5 overflow-hidden text-[10px] leading-snug" style={ink}>
+              {s.points.map((p, j) => {
+                const { lead, text } = splitLead(p);
+                return (
+                  <li key={j} className="truncate">
+                    {lead && <b>{lead}: </b>}
+                    {text}
+                  </li>
+                );
+              })}
+            </ul>
+          )
+        )}
+        {!cover && (
+          <div className="mt-auto text-right text-[9px]" style={muted}>
+            {n}
+          </div>
+        )}
+      </div>
+      {photo && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={attachmentUrl(photo)} alt="" loading="lazy" className="h-full w-2/5 shrink-0 object-cover" onError={(e) => (e.currentTarget.hidden = true)} />
+      )}
+    </li>
+  );
+};
+
+/** The slides of a deck, two in a row. */
+const DeckPreview: React.FC<{ body: string }> = ({ body }) => {
+  const { slides, theme } = parseDeck(body);
+  return (
+    <ol className="grid gap-2 sm:grid-cols-2">
+      {slides.map((s, i) => (
+        <SlidePreview key={i} slide={s} theme={theme} n={i + 1} />
+      ))}
+    </ol>
+  );
+};
+
 /**
  * A file Leo made (Excel, CSV, PDF, Word, PowerPoint): name, size, a preview, and Download.
- * `renderMarkdown` shows PDF / Word content as formatted text in the preview.
+ * `renderMarkdown` shows PDF / Word content as formatted text in the preview. `writing`: the reply is
+ * still coming in; a deck can't be downloaded before its last slide and its photos are there.
  */
-export const FileCard: React.FC<{ type: FileType; text: string; renderMarkdown: (md: string) => React.ReactNode }> = ({ type, text, renderMarkdown }) => {
+export const FileCard: React.FC<{ type: FileType; text: string; writing?: boolean; renderMarkdown: (md: string) => React.ReactNode }> = ({ type, text, writing, renderMarkdown }) => {
   const [open, setOpen] = useState(false);
   const { busy, error, download } = useFileDownload();
   const { title, body } = splitTitle(text, type);
   const { icon: Icon, tone } = STYLE[type];
+  const waiting = !!writing && type === 'pptx';
 
   return (
     <div className="my-4 overflow-hidden rounded-xl border border-gray-200 dark:border-zinc-800 bg-white dark:bg-[#1c1c20] shadow-xs not-prose">
@@ -85,11 +184,11 @@ export const FileCard: React.FC<{ type: FileType; text: string; renderMarkdown: 
         <button
           type="button"
           onClick={() => void download(type, text)}
-          disabled={!!busy}
+          disabled={!!busy || waiting}
           className="flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white"
         >
-          {busy ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-          Download
+          {busy || waiting ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+          {waiting ? 'Making slides' : 'Download'}
         </button>
       </div>
       {error && <p className="border-t border-gray-100 dark:border-zinc-800 px-3 py-2 text-xs text-rose-600 dark:text-rose-400">{error}</p>}
@@ -103,22 +202,7 @@ export const FileCard: React.FC<{ type: FileType; text: string; renderMarkdown: 
               </div>
             ))
           ) : type === 'pptx' ? (
-            <ol className="space-y-2">
-              {parseSlides(body).map((s, i) => (
-                <li key={i} className="rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-2.5">
-                  <div className="text-xs font-semibold text-gray-900 dark:text-zinc-100">
-                    {i + 1}. {s.title}
-                  </div>
-                  {s.bullets.length > 0 && (
-                    <ul className="mt-1 list-disc pl-5 text-xs text-gray-600 dark:text-zinc-400">
-                      {s.bullets.map((b, j) => (
-                        <li key={j}>{b}</li>
-                      ))}
-                    </ul>
-                  )}
-                </li>
-              ))}
-            </ol>
+            <DeckPreview body={body} />
           ) : (
             renderMarkdown(body)
           )}

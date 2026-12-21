@@ -6,10 +6,12 @@
  *   ```csv   CSV rows
  *   ```pdf   Markdown document (first line "# Title")
  *   ```docx  Markdown document (first line "# Title")
- *   ```pptx  Markdown: every "# Heading" starts a slide, "- " lines are its bullets
+ *   ```pptx  Slides: a theme, then "# Title", a layout and its content per slide (see slides.ts)
  * The heavy libraries are loaded only when a download is clicked.
  */
 import type { Token, Tokens } from 'marked';
+import { attachmentUrl } from './attachments';
+import { parseDeck, type Deck } from './slides';
 
 export const FILE_TYPES = {
   xlsx: { label: 'Excel', ext: 'xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
@@ -26,8 +28,8 @@ export const isFileType = (lang: string): lang is FileType => lang in FILE_TYPES
 
 /** "# Sales Report\n..." → title + the rest (a block without a title gets a generic one). */
 export function splitTitle(text: string, type: FileType): { title: string; body: string } {
-  const m = text.match(/^\s*#\s+(.+)\n?/);
-  // A slide deck's first "# " is its first slide, not a file title
+  // A slide deck's first "# " is its first slide, not a file title (its theme may stand above it)
+  const m = text.match(type === 'pptx' ? /^\s*#\s+(.+)\n?/m : /^\s*#\s+(.+)\n?/);
   if (m && type !== 'pptx') return { title: m[1].trim(), body: text.slice(m[0].length).trim() };
   const fallback = { xlsx: 'Spreadsheet', csv: 'Data', pdf: 'Document', docx: 'Document', pptx: m?.[1]?.trim() || 'Presentation' }[type];
   return { title: fallback, body: text.trim() };
@@ -105,29 +107,6 @@ export function parseSheets(body: string): Sheet[] {
   flush();
   return sheets;
 }
-
-export interface Slide {
-  title: string;
-  bullets: string[];
-}
-
-/** "# Title" starts a slide; "- " / "* " / "1. " lines and plain lines are its points. */
-export function parseSlides(body: string): Slide[] {
-  const slides: Slide[] = [];
-  for (const raw of body.split('\n')) {
-    const line = raw.trim();
-    if (!line) continue;
-    const heading = line.match(/^#{1,3}\s+(.+)$/);
-    if (heading) slides.push({ title: stripInline(heading[1]), bullets: [] });
-    else {
-      if (!slides.length) slides.push({ title: '', bullets: [] });
-      slides[slides.length - 1].bullets.push(stripInline(line.replace(/^([-*+]|\d+[.)])\s+/, '')));
-    }
-  }
-  return slides;
-}
-
-const stripInline = (s: string) => s.replace(/\*\*(.+?)\*\*/g, '$1').replace(/__(.+?)__/g, '$1').replace(/`([^`]+)`/g, '$1').replace(/(^|\s)\*(\S.*?)\*/g, '$1$2');
 
 /** Numbers stay numbers in Excel: "1,250.50" → 1250.5, "45%" → 0.45. Text stays text. */
 function cellValue(raw: string): string | number {
@@ -342,29 +321,43 @@ async function buildDocx(title: string, body: string): Promise<Blob> {
   return await d.Packer.toBlob(doc);
 }
 
+/**
+ * The deck's photos as JPEGs cropped to where they go, by id. They are the user's own files, read
+ * through this site (?raw=1: a storage link on another domain could be refused here). One that can't
+ * be loaded is left out: its slide is then drawn without a photo.
+ */
+async function loadPhotos(deck: Deck, boxes: { cover: { w: number; h: number }; side: { w: number; h: number } }): Promise<Map<string, string>> {
+  const photos = new Map<string, string>();
+  await Promise.all(
+    deck.slides.map(async ({ photoId, layout }) => {
+      if (!photoId) return;
+      try {
+        const res = await fetch(`${attachmentUrl(photoId)}?raw=1`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const picture = await createImageBitmap(await res.blob());
+        const box = layout === 'cover' ? boxes.cover : boxes.side;
+        const scale = Math.min(picture.width / box.w, picture.height / box.h);
+        const [w, h] = [box.w * scale, box.h * scale];
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(w);
+        canvas.height = Math.round(h);
+        canvas.getContext('2d')!.drawImage(picture, (picture.width - w) / 2, (picture.height - h) / 2, w, h, 0, 0, canvas.width, canvas.height);
+        picture.close();
+        photos.set(photoId, canvas.toDataURL('image/jpeg', 0.88));
+      } catch (err) {
+        console.warn('Slide photo left out:', err);
+      }
+    }),
+  );
+  return photos;
+}
+
 async function buildPptx(title: string, body: string): Promise<Blob> {
   const PptxGenJS = (await import('pptxgenjs')).default;
+  const { drawDeck, COVER_PHOTO, SIDE_PHOTO } = await import('./slides-pptx');
+  const deck = parseDeck(body);
   const pptx = new PptxGenJS();
-  pptx.layout = 'LAYOUT_WIDE';
-  pptx.title = title;
-  const slides = parseSlides(body);
-  slides.forEach((s, i) => {
-    const slide = pptx.addSlide();
-    slide.background = { color: 'FFFFFF' };
-    slide.addShape('rect', { x: 0, y: 0, w: 13.33, h: 0.12, fill: { color: 'EA580C' }, line: { color: 'EA580C' } });
-    // First slide without points: a title slide
-    if (i === 0 && !s.bullets.length) {
-      slide.addText(s.title || title, { x: 0.8, y: 2.6, w: 11.7, h: 1.4, fontSize: 40, bold: true, color: '1F2937', align: 'center' });
-      return;
-    }
-    slide.addText(s.title, { x: 0.6, y: 0.4, w: 12.1, h: 1, fontSize: 30, bold: true, color: '1F2937' });
-    if (s.bullets.length) {
-      slide.addText(
-        s.bullets.map((b) => ({ text: b, options: { bullet: true, breakLine: true } })),
-        { x: 0.8, y: 1.5, w: 11.7, h: 5.4, fontSize: s.bullets.length > 7 ? 16 : 20, color: '374151', valign: 'top', paraSpaceAfter: 8 },
-      );
-    }
-  });
+  drawDeck(pptx, deck, title, await loadPhotos(deck, { cover: COVER_PHOTO, side: SIDE_PHOTO }));
   return (await pptx.write({ outputType: 'blob' })) as Blob;
 }
 
@@ -406,8 +399,8 @@ export function describeFile(type: FileType, text: string): string {
     return `${rows} row${rows === 1 ? '' : 's'} · ${cols} column${cols === 1 ? '' : 's'}${sheets.length > 1 ? ` · ${sheets.length} sheets` : ''}`;
   }
   if (type === 'pptx') {
-    const n = parseSlides(body).length;
-    return `${n} slide${n === 1 ? '' : 's'}`;
+    const { slides, theme } = parseDeck(body);
+    return `${slides.length} slide${slides.length === 1 ? '' : 's'} · ${theme.label} theme`;
   }
   const words = body.split(/\s+/).filter(Boolean).length;
   return `${words} word${words === 1 ? '' : 's'}`;
