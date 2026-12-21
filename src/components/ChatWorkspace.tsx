@@ -61,12 +61,13 @@ function closeOpenFence(text: string): string {
 /** Assistant reply; one received in this session types itself out as it streams in. */
 const AssistantText: React.FC<{
   message: ChatMessage;
+  writing: boolean;
   onOpenArtifact: (art: CodeArtifact) => void;
-}> = ({ message, onOpenArtifact }) => {
+}> = ({ message, writing, onOpenArtifact }) => {
   // Web answers can carry 【source】 markers; the sources are listed under the reply instead
   const content = message.sources?.length ? message.content.replace(/【[^】]*】/g, '') : message.content;
   const { text } = useTypewriter(message.id, content, !!message.animate);
-  return <MarkdownMessage content={closeOpenFence(text)} artifacts={message.artifacts} onOpenArtifact={onOpenArtifact} />;
+  return <MarkdownMessage content={closeOpenFence(text)} artifacts={message.artifacts} onOpenArtifact={onOpenArtifact} writing={writing} />;
 };
 
 interface MessageRowProps {
@@ -147,6 +148,7 @@ const MessageRow = React.memo(function MessageRow({
               {!message.generatingVideo && (
                 <AssistantText
                   message={message}
+                  writing={isStreamingThis}
                   onOpenArtifact={onOpenArtifact}
                 />
               )}
@@ -412,8 +414,8 @@ const VIDEO_CAMERA_CHOICES: { value: VideoCameraChoice; label: string }[] = [
 ];
 
 const VIDEO_AUDIO_CHOICES: { value: VideoAudioChoice; label: string }[] = [
-  { value: 'mute', label: 'Silent (Fast & Cheap)' },
   { value: 'sound', label: 'With Sound' },
+  { value: 'mute', label: 'Silent' },
 ];
 const VIDEO_IDEAS = [
   'A cup of chai steaming on a rainy window sill, slow push-in',
@@ -666,7 +668,8 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   const [videoShape, setVideoShape] = useState<VideoShapeChoice>('');
   const [videoStyle, setVideoStyle] = useState<VideoStyleChoice>('');
   const [videoCamera, setVideoCamera] = useState<VideoCameraChoice>('');
-  const [videoAudio, setVideoAudio] = useState<VideoAudioChoice>('mute');
+  // Sound unless the user picks Silent: with 'mute' as the default every clip from this panel was silent
+  const [videoAudio, setVideoAudio] = useState<VideoAudioChoice>('sound');
   // "Create GIF" is the same panel with the GIF format
   const [videoFormat, setVideoFormat] = useState<VideoFormat>('video');
   const gifMode = videoMode && videoFormat === 'gif';

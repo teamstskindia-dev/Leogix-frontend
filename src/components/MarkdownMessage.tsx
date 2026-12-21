@@ -24,6 +24,8 @@ interface MarkdownMessageProps {
   // Long blocks of this message that live in the canvas (rendered as compact cards)
   artifacts?: CodeArtifact[];
   onOpenArtifact?: (artifact: CodeArtifact) => void;
+  // The reply is still coming in (a presentation can't be downloaded yet)
+  writing?: boolean;
 }
 
 // ---------- Fenced blocks ----------
@@ -126,6 +128,7 @@ const ArtifactCard: React.FC<{ artifact: CodeArtifact; onOpen?: (a: CodeArtifact
 function baseComponents(
   artifacts?: CodeArtifact[],
   onOpenArtifact?: (a: CodeArtifact) => void,
+  writing?: boolean,
 ): Components {
   return {
     p: ({ children }) => <p className="my-3 first:mt-0 last:mb-0 leading-7">{children}</p>,
@@ -220,7 +223,7 @@ function baseComponents(
       const raw = String(child?.props?.children ?? '').replace(/\n$/, '');
 
       // A file Leo made (Excel, CSV, PDF, Word, PowerPoint): a card with Download
-      if (isFileType(lang)) return <FileCard type={lang} text={raw} renderMarkdown={(md) => <MarkdownBody content={md} />} />;
+      if (isFileType(lang)) return <FileCard type={lang} text={raw} writing={writing} renderMarkdown={(md) => <MarkdownBody content={md} />} />;
       const artifact = findArtifactForBlock(artifacts, raw);
       if (artifact) return <ArtifactCard artifact={artifact} onOpen={onOpenArtifact} />;
       if (lang === DOCUMENT_LANG) return <DocumentBlock text={raw} />;
@@ -312,12 +315,12 @@ const REMARK_PLUGINS: Plugins = [remarkGfm, [remarkMath, { singleDollarTextMath:
 // A formula with a typo shows as red text instead of breaking the whole reply
 const REHYPE_PLUGINS: Plugins = [[rehypeKatex, { throwOnError: false, strict: 'ignore' }]];
 
-const MarkdownBody: React.FC<MarkdownMessageProps> = ({ content, artifacts, onOpenArtifact }) => (
+const MarkdownBody: React.FC<MarkdownMessageProps> = ({ content, artifacts, onOpenArtifact, writing }) => (
   <div className="text-base text-gray-800 dark:text-zinc-200 wrap-break-word [&_.katex-display]:my-4 [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden">
     <ReactMarkdown
       remarkPlugins={REMARK_PLUGINS}
       rehypePlugins={REHYPE_PLUGINS}
-      components={baseComponents(artifacts, onOpenArtifact)}
+      components={baseComponents(artifacts, onOpenArtifact, writing)}
     >
       {normalizeMath(fenceTextGrids(content))}
     </ReactMarkdown>
