@@ -20,13 +20,16 @@ interface HeaderSearchProps {
   activeSessionId: string;
   onOpenChat: (id: string) => void;
   onPreset: (preset: Preset) => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  // Opened from somewhere else: no button of its own
+  hideButton?: boolean;
 }
 
 /** The search box in the header: the user's chats (titles and messages) and the ideas in Explore. */
-export const HeaderSearch: React.FC<HeaderSearchProps> = ({ sessions, activeSessionId, onOpenChat, onPreset }) => {
+export const HeaderSearch: React.FC<HeaderSearchProps> = ({ sessions, activeSessionId, onOpenChat, onPreset, open, onOpenChange: setOpen, hideButton }) => {
   const { user } = useAuth();
   const rootRef = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [days, setDays] = useState<number | null>(null);
   // 2+ characters: search titles and everything said in the user's chats on the server
@@ -57,7 +60,7 @@ export const HeaderSearch: React.FC<HeaderSearchProps> = ({ sessions, activeSess
         onClick={() => setOpen(true)}
         aria-label="Search"
         title="Search"
-        className="flex h-9 w-9 items-center justify-center rounded-xl text-leo-muted transition-colors hover:bg-leo-text/5 hover:text-leo-text md:hidden"
+        className={`${hideButton ? 'hidden' : 'flex'} h-9 w-9 items-center justify-center rounded-xl text-leo-muted transition-colors hover:bg-leo-text/5 hover:text-leo-text md:hidden`}
       >
         <Search className="h-4 w-4" />
       </button>

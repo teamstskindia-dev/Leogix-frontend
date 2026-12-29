@@ -23,6 +23,7 @@ import {
   Pin,
   PinOff,
   Plus,
+  Search,
   Settings,
   Sun,
   Trash2,
@@ -70,6 +71,8 @@ interface SidebarProps {
   // Library: everything Leo has created (signed-in users only)
   isLibraryOpen?: boolean;
   onOpenLibrary?: () => void;
+  // Phones: the home screen's header has no room for the search box
+  onOpenSearch?: () => void;
 }
 
 const NAV_ROW = 'flex h-11 w-full items-center gap-[13px] rounded-xl px-[13px] text-[15px] font-medium transition-colors active:scale-[0.99]';
@@ -99,12 +102,15 @@ const NavRow: React.FC<{
 
 const SECTION_LABEL = 'px-3 text-xs font-semibold uppercase leading-4 tracking-[0.08em] text-leo-dim';
 
-const CREATE: { mode: ComposerMode; label: string; icon: LucideIcon; color: string }[] = [
+export const CREATE: { mode: ComposerMode; label: string; icon: LucideIcon; color: string }[] = [
   { mode: 'chat', label: 'Chat', icon: MessageCircle, color: 'bg-[#f6667c]' },
   { mode: 'image', label: 'Image', icon: ImageIcon, color: 'bg-[#e24d9c]' },
   { mode: 'video', label: 'Video', icon: Video, color: 'bg-[#9a5bef]' },
   { mode: 'pdf', label: 'PDF', icon: FileText, color: 'bg-[#5980f6]' },
 ];
+
+export const hasProPlan = (user: ReturnType<typeof useAuth>['user']) =>
+  user?.plan === 'pro' && (!user.planExpiresAt || new Date(user.planExpiresAt) > new Date());
 
 /** The icon of a chat in Recent: what Leo made in it, or a plain chat. */
 function chatIcon(session: Session, made: 'image' | 'video' | undefined): LucideIcon {
@@ -141,11 +147,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onMoveToProject,
   isLibraryOpen = false,
   onOpenLibrary,
+  onOpenSearch,
 }) => {
   // While the session is still being checked (and nobody was remembered), show neither the
   // signed-in profile nor the guest "Log in" prompts, so a signed-in user never sees them flash
   const { user, isLoading: isAuthLoading, openAuthModal } = useAuth();
-  const isPro = user?.plan === 'pro' && (!user.planExpiresAt || new Date(user.planExpiresAt) > new Date());
+  const isPro = hasProPlan(user);
   const newChatKeys = useShortcut('Shift', 'O');
   // Projects are folded away until asked for (or while one is open)
   const [projectsOpen, setProjectsOpen] = useState(false);
@@ -279,6 +286,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <>
             <div className="flex items-center justify-between pb-1.5 pt-[17px]">
               <div className={SECTION_LABEL}>Recent</div>
+              {onOpenSearch && (
+                <button type="button" onClick={onOpenSearch} aria-label="Search chats" title="Search chats" className="-my-3 ml-auto p-3 text-leo-dim transition-colors hover:text-leo-text">
+                  <Search className="h-3.5 w-3.5" />
+                </button>
+              )}
               {onNewProject && (
                 <button
                   type="button"
@@ -390,6 +402,45 @@ export const Sidebar: React.FC<SidebarProps> = ({
   );
 };
 
+/** Settings, theme, the admin page and log out: opened from the profile, or "Me" on phones. */
+export const AccountMenu: React.FC<{
+  theme: 'light' | 'dark';
+  onToggleTheme?: () => void;
+  onOpenSettings: () => void;
+  onClose: () => void;
+  className: string;
+}> = ({ theme, onToggleTheme, onOpenSettings, onClose, className }) => {
+  const { user, logout } = useAuth();
+  if (!user) return null;
+  const row = 'flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-leo-text transition-colors hover:bg-leo-text/5 max-md:py-3';
+  const run = (action: () => void) => () => {
+    onClose();
+    action();
+  };
+  return (
+    <div role="menu" className={`leo-pop absolute bottom-full z-40 w-56 rounded-2xl border border-leo-line bg-leo-card p-1.5 shadow-2xl shadow-black/40 ${className}`}>
+      <div className="truncate px-3 py-2 text-xs text-leo-dim">{user.email}</div>
+      <button role="menuitem" className={row} onClick={run(onOpenSettings)}>
+        <Settings className="h-4 w-4" /> Settings
+      </button>
+      {onToggleTheme && (
+        <button role="menuitem" className={row} onClick={run(onToggleTheme)}>
+          {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          {theme === 'dark' ? 'Light mode' : 'Dark mode'}
+        </button>
+      )}
+      {user.role === 'admin' && (
+        <a role="menuitem" href="/admin" className={row}>
+          <ChartBar className="h-4 w-4" /> Usage &amp; costs (admin)
+        </a>
+      )}
+      <button role="menuitem" className={row} onClick={run(() => void logout())}>
+        <LogOut className="h-4 w-4" /> Log out
+      </button>
+    </div>
+  );
+};
+
 /** Name and photo initials at the bottom; opens settings, theme, the admin page and log out. */
 const ProfileMenu: React.FC<{
   collapsed: boolean;
@@ -398,41 +449,17 @@ const ProfileMenu: React.FC<{
   onToggleTheme?: () => void;
   onOpenSettings: () => void;
 }> = ({ collapsed, isPro, theme, onToggleTheme, onOpenSettings }) => {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useDismiss(ref, open, () => setOpen(false));
   if (!user) return null;
   const name = user.name || user.email.split('@')[0];
   const initials = (user.name?.trim() ? user.name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('') : user.email.slice(0, 2)).toUpperCase();
-  const row = 'flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-leo-text transition-colors hover:bg-leo-text/5';
-  const run = (action: () => void) => () => {
-    setOpen(false);
-    action();
-  };
   return (
     <div ref={ref} className="relative">
       {open && (
-        <div role="menu" className="leo-pop absolute bottom-full left-0 z-40 mb-2 w-56 rounded-2xl border border-leo-line bg-leo-card p-1.5 shadow-2xl shadow-black/40">
-          <div className="truncate px-3 py-2 text-xs text-leo-dim">{user.email}</div>
-          <button role="menuitem" className={row} onClick={run(onOpenSettings)}>
-            <Settings className="h-4 w-4" /> Settings
-          </button>
-          {onToggleTheme && (
-            <button role="menuitem" className={row} onClick={run(onToggleTheme)}>
-              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-              {theme === 'dark' ? 'Light mode' : 'Dark mode'}
-            </button>
-          )}
-          {user.role === 'admin' && (
-            <a role="menuitem" href="/admin" className={row}>
-              <ChartBar className="h-4 w-4" /> Usage &amp; costs (admin)
-            </a>
-          )}
-          <button role="menuitem" className={row} onClick={run(() => void logout())}>
-            <LogOut className="h-4 w-4" /> Log out
-          </button>
-        </div>
+        <AccountMenu theme={theme} onToggleTheme={onToggleTheme} onOpenSettings={onOpenSettings} onClose={() => setOpen(false)} className="left-0 mb-2" />
       )}
       <button
         onClick={() => setOpen((o) => !o)}

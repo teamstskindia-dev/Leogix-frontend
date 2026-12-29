@@ -19,7 +19,7 @@ const SendButton: React.FC<{ onClick: () => void; disabled: boolean }> = ({ onCl
     disabled={disabled}
     title="Send"
     aria-label="Send"
-    className="leo-gradient flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] text-white transition enabled:hover:scale-105 enabled:hover:brightness-110 enabled:active:scale-95 disabled:cursor-not-allowed"
+    className="leo-gradient flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] text-white transition enabled:hover:scale-105 enabled:hover:brightness-110 enabled:active:scale-95 disabled:cursor-not-allowed max-md:order-7 max-md:ml-auto max-md:mt-1.5 max-md:h-12 max-md:w-12 max-md:rounded-2xl max-md:bg-white max-md:bg-none! max-md:text-[#17141f] max-md:shadow-[0_8px_24px_rgba(124,58,237,0.45)]"
   >
     <ArrowUp className="h-5 w-5" />
   </button>
@@ -37,15 +37,21 @@ interface HomeComposerProps {
   canSend: boolean;
   onSend: () => void;
   onDropFiles: (files: FileList) => void;
-  // Row above the text (frames, photo, ideas), settings of the mode, and the tools before "send"
+  // Row above the text (frames, photo, ideas), settings of the mode (`more`: the ones behind an icon),
+  // the "+" menu, and the tools before "send"
   top: React.ReactNode;
   settings: React.ReactNode;
+  more: React.ReactNode;
+  attach: React.ReactNode;
   tools: React.ReactNode;
 }
 
-/** The hero's message box. Everything it shows and changes lives in ChatWorkspace. */
+/**
+ * The hero's message box. Everything it shows and changes lives in ChatWorkspace.
+ * Phones have their own arrangement (`order`): modes, frames and tools, text, then "+", settings and send.
+ */
 export const HomeComposer: React.FC<HomeComposerProps> = ({
-  mode, onMode, text, onText, onKeyDown, onPaste, textareaRef, placeholder, canSend, onSend, onDropFiles, top, settings, tools,
+  mode, onMode, text, onText, onKeyDown, onPaste, textareaRef, placeholder, canSend, onSend, onDropFiles, top, settings, more, attach, tools,
 }) => (
   <div
     onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
@@ -54,9 +60,15 @@ export const HomeComposer: React.FC<HomeComposerProps> = ({
       e.preventDefault();
       onDropFiles(e.dataTransfer.files);
     }}
-    className="rounded-[26px] border border-white/45 bg-[#1e1a26]/[0.97] p-3 shadow-[0_24px_60px_-12px_rgba(20,8,40,0.6)] transition-colors focus-within:border-white/60 sm:p-4"
+    className="rounded-[26px] border border-white/45 bg-[#1e1a26]/[0.97] p-3 shadow-[0_24px_60px_-12px_rgba(20,8,40,0.6)] transition-colors focus-within:border-white/60 max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-1.5 max-md:rounded-[28px] max-md:border-[#2b2a32] max-md:bg-[#15131c] max-md:p-3.5 max-md:focus-within:border-[#4a4657] md:p-4"
   >
-    <div className="flex min-h-[71px] flex-wrap items-center gap-2">{top}</div>
+    <div
+      className={`flex min-h-[71px] items-center gap-2 max-md:order-2 max-md:mt-3 max-md:min-h-[66px] max-md:min-w-0 md:flex-wrap ${
+        mode === 'chat' ? 'flex-wrap max-md:basis-full' : 'leo-swipe max-md:flex-1 max-md:basis-0 max-md:overflow-x-auto'
+      }`}
+    >
+      {top}
+    </div>
     <textarea
       ref={textareaRef}
       value={text}
@@ -66,10 +78,10 @@ export const HomeComposer: React.FC<HomeComposerProps> = ({
       placeholder={placeholder}
       aria-label="Message Leo"
       rows={2}
-      className="mt-3 block min-h-[62px] w-full resize-none bg-transparent px-1.5 py-1 text-base leading-7 text-leo-text placeholder-leo-dim outline-none sm:text-lg"
+      className="mt-3 block min-h-[62px] w-full resize-none bg-transparent px-1.5 py-1 text-lg leading-7 text-leo-text placeholder-leo-dim outline-none max-md:order-4 max-md:mt-2 max-md:min-h-[88px] max-md:px-1 max-md:text-[17px]"
     />
-    <div className="mt-2.5 flex flex-wrap items-center gap-2">
-      <div role="radiogroup" aria-label="What to make" className="flex h-[42px] items-center rounded-[14px] bg-[#0e0c13] p-1">
+    <div className="mt-2.5 flex flex-wrap items-center gap-2 max-md:contents">
+      <div role="radiogroup" aria-label="What to make" className="flex h-[42px] items-center rounded-[14px] bg-[#0e0c13] p-1 max-md:order-1 max-md:h-12 max-md:basis-full max-md:gap-1 max-md:rounded-2xl">
         {MODES.map(({ value, label, icon: Icon }) => (
           <button
             key={value}
@@ -77,19 +89,21 @@ export const HomeComposer: React.FC<HomeComposerProps> = ({
             role="radio"
             aria-checked={mode === value}
             onClick={() => onMode(value)}
-            className={`flex h-[34px] items-center gap-2 rounded-[10px] px-2.5 text-[13px] font-medium transition-colors sm:px-3 ${
+            className={`flex h-[34px] items-center gap-2 rounded-[10px] px-3 text-[13px] font-medium transition-colors max-md:h-10 max-md:flex-1 max-md:justify-center max-md:gap-[7px] max-md:rounded-xl max-md:px-0 ${
               mode === value ? 'bg-[#f4f1f8] text-[#17141f]' : 'text-leo-muted hover:text-leo-text'
             }`}
           >
-            <Icon className="hidden h-4 w-4 min-[420px]:block" />
+            <Icon className="h-4 w-4 max-md:h-3.5 max-md:w-3.5 max-[359px]:hidden" />
             {label}
           </button>
         ))}
       </div>
-      {settings}
-      <div className="ml-auto flex items-center gap-0.5">
-        {tools}
-        <span className="ml-1.5 flex">
+      <div className="contents max-md:order-6 max-md:mt-1.5 max-md:flex max-md:gap-1.5 max-[359px]:gap-1">{settings}</div>
+      {more && <div className="contents max-md:order-3 max-md:mt-3 max-md:block">{more}</div>}
+      <div className="ml-auto flex items-center gap-0.5 max-md:contents">
+        <div className="max-md:order-5 max-md:mr-0.5 max-md:mt-1.5 max-[359px]:mr-0">{attach}</div>
+        <div className={`flex items-center gap-0.5 ${mode === 'chat' || mode === 'pdf' ? 'max-md:order-6 max-md:mt-1.5 max-md:flex-1 max-md:justify-end' : 'max-md:order-3 max-md:mt-3'}`}>{tools}</div>
+        <span className="ml-1.5 flex max-md:contents">
           <SendButton onClick={onSend} disabled={!canSend} />
         </span>
       </div>
@@ -107,7 +121,7 @@ interface FileSlotProps {
 
 /** Dashed tile for one file: "Start frame", "Your photo", "Add a file". */
 export const FileSlot: React.FC<FileSlotProps> = ({ label, file, onAdd, onRemove }) => (
-    <div className="relative h-[71px] w-24 shrink-0">
+    <div className="relative h-[71px] w-24 shrink-0 max-md:h-[66px] max-md:w-[84px]">
       {file ? (
         <div
           title={file.name}
@@ -138,7 +152,7 @@ export const FileSlot: React.FC<FileSlotProps> = ({ label, file, onAdd, onRemove
         <button
           type="button"
           onClick={onAdd}
-          className="flex h-full w-full flex-col items-center justify-center gap-1 rounded-[14px] border border-dashed border-[#45414f] bg-[#0e0c13] text-xs font-medium text-leo-muted transition-colors hover:border-[#a35ce4] hover:text-leo-text"
+          className="flex h-full w-full flex-col items-center justify-center gap-1 rounded-[14px] border border-dashed border-[#45414f] max-md:rounded-2xl bg-[#0e0c13] text-xs font-medium text-leo-muted transition-colors hover:border-[#a35ce4] hover:text-leo-text"
         >
           <Plus className="h-4 w-4" />
           {label}
@@ -160,9 +174,9 @@ interface BottomPromptBarProps {
   note?: React.ReactNode;
 }
 
-/** The same message in one line, shown once the hero's message box has scrolled away. */
+/** The same message in one line, shown once the hero's message box has scrolled away. Phones have the bottom bar there. */
 export const BottomPromptBar: React.FC<BottomPromptBarProps> = ({ mode, onMode, text, onText, onKeyDown, canSend, onSend, fileCount, note }) => (
-  <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
+  <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 hidden px-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 md:block">
     <div className="leo-rise pointer-events-auto mx-auto max-w-[720px]">
       {note}
       <div className="flex items-center gap-2.5 rounded-[22px] border border-leo-line bg-leo-card py-[9px] pl-[18px] pr-2 shadow-[0_18px_50px_-8px_rgba(0,0,0,0.65)] transition-colors focus-within:border-[#a35ce4]/70">

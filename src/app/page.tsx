@@ -3,6 +3,8 @@ import React, { useState, useEffect, useCallback, useRef, useEffectEvent } from 
 import { Sidebar } from '@/components/Sidebar';
 import { HeaderBar } from '@/components/HeaderBar';
 import { HeaderSearch } from '@/components/HeaderSearch';
+import { MobileHeader } from '@/components/home/MobileHeader';
+import { MobileNav } from '@/components/MobileNav';
 import type { ComposerMode, HomeRequest, Preset } from '@/components/home/homeContent';
 import { ChatWorkspace } from '@/components/ChatWorkspace';
 import { CommandPalette } from '@/components/CommandPalette';
@@ -211,6 +213,9 @@ function LeogixApp() {
   const isMobile = useIsMobile();
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const closeMobileSidebar = useCallback(() => setIsMobileSidebarOpen(false), []);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  // Phones: "Explore" is lit in the bottom bar while Trending is in view
+  const [isExploring, setIsExploring] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isUpgradeOpen, setIsUpgradeOpen] = useState(false);
@@ -982,6 +987,20 @@ function LeogixApp() {
   // Code or documents in this chat that the canvas can open
   const hasCanvasItems = chatMessages.some((m) => m.artifacts?.length);
 
+  // Phones: the home screen has its own header, so the search box opens from the sidebar
+  const isPhoneHome = isMobile && isHome;
+  const headerSearch = (
+    <HeaderSearch
+      sessions={sessions}
+      activeSessionId={activeSessionId}
+      onOpenChat={handleSelectSession}
+      onPreset={(preset) => openHome({ preset })}
+      open={isSearchOpen}
+      onOpenChange={setIsSearchOpen}
+      hideButton={isPhoneHome}
+    />
+  );
+
   // Abort any in-flight stream when the page unmounts
   useEffect(() => stopStreaming, [stopStreaming]);
 
@@ -1030,6 +1049,14 @@ function LeogixApp() {
           handleOpenLibrary();
           closeMobileSidebar();
         }}
+        onOpenSearch={
+          isPhoneHome
+            ? () => {
+                closeMobileSidebar();
+                setIsSearchOpen(true);
+              }
+            : undefined
+        }
         onUpgrade={
           upgradeHandler &&
           (() => {
@@ -1040,8 +1067,9 @@ function LeogixApp() {
       />
 
       {/* Main Center Stage */}
-      <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-leo-bg">
+      <div className="relative flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-leo-bg">
         {/* 2. Header Bar */}
+        {isPhoneHome && <div className="absolute inset-x-0 top-[env(safe-area-inset-top)] z-40">{headerSearch}</div>}
         <HeaderBar
           currentMode={currentMode}
           isArtifactPanelOpen={isArtifactPanelOpen}
@@ -1059,14 +1087,7 @@ function LeogixApp() {
           }
           onNewSession={() => openHome()}
           isHome={isHome}
-          search={
-            <HeaderSearch
-              sessions={sessions}
-              activeSessionId={activeSessionId}
-              onOpenChat={handleSelectSession}
-              onPreset={(preset) => openHome({ preset })}
-            />
-          }
+          search={!isPhoneHome && headerSearch}
         />
 
         {/* 3. Center Workspace */}
@@ -1107,10 +1128,26 @@ function LeogixApp() {
               ) : undefined
             }
             homeRequest={homeRequest}
+            homeHeader={<MobileHeader onOpenMenu={() => setIsMobileSidebarOpen(true)} onUpgrade={upgradeHandler} />}
+            onExploring={setIsExploring}
             inputPlaceholder={activeProject && !activeSessionId ? `New chat in ${activeProject.name}…` : undefined}
           />
           )}
         </main>
+
+        {/* Phones: a chat has its message box at the bottom instead */}
+        {(isHome || isLibraryOpen) && (
+          <MobileNav
+            active={isLibraryOpen ? 'library' : isExploring ? 'explore' : 'home'}
+            onHome={() => openHome()}
+            onExplore={() => openHome({ explore: true })}
+            onCreate={(mode) => openHome({ mode })}
+            onLibrary={() => (user ? handleOpenLibrary() : openAuthModal('login'))}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            onOpenSettings={() => setIsSettingsOpen(true)}
+          />
+        )}
       </div>
 
       {/* Raycast / Linear Style Command Palette (Cmd+K) */}

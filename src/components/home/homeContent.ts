@@ -157,3 +157,27 @@ export function matchesFilter(item: TrendingItem, filter: TrendingFilter): boole
   if (filter === 'Videos') return !!item.duration;
   return item.tag === filter;
 }
+
+/** Phones have their own choice and arrangement of the ideas (column 0 or 1). */
+const onPhone = (id: string, column: 0 | 1, ratio: number, title: string, change: { duration?: string; prompt?: string } = {}): TrendingItem => {
+  const { image, tag, preset } = TRENDING.find((item) => item.id === id)!;
+  const { duration, prompt = preset.prompt } = change;
+  return { id, title, image, ratio, column, tag, duration, preset: { mode: duration ? 'video' : 'image', prompt } };
+};
+export const TRENDING_PHONE: TrendingItem[] = [
+  onPhone('lake-family', 0, 2 / 3, 'Friends on a hike', { duration: '0:05' }),
+  onPhone('hoops', 0, 9 / 16, 'Village bike race', { duration: '0:06' }),
+  onPhone('squirrel', 0, 4 / 5, 'Squirrel portrait'),
+  onPhone('orange-phone', 0, 3 / 4, 'Phone ad, orange'),
+  onPhone('animal-party', 0, 4 / 3, 'Cool llamas'),
+  onPhone('podcast', 0, 3 / 4, 'Podcast host', { prompt: 'A podcast host with headphones talking into a studio microphone, dark room, moody portrait photo' }),
+  onPhone('football', 0, 3 / 4, 'Kick-off', { duration: '0:08' }),
+  onPhone('boxing', 1, 3 / 4, 'Boxing match', { prompt: 'Two boxers sparring in a dark gym, a fast jab frozen in the air, moody light, sports photo' }),
+  onPhone('spa-cats', 1, 4 / 3, 'Spa day cats'),
+  onPhone('confetti', 1, 3 / 4, 'Party confetti', { duration: '0:05', prompt: 'Friends raising glasses at a party as gold confetti falls in slow motion, dark room, warm light' }),
+  onPhone('engineer', 1, 2 / 3, 'Lab portrait'),
+  onPhone('wings', 1, 1, 'Glazed wings'),
+  onPhone('phone-red', 1, 2 / 3, 'Phone ad, red', { duration: '0:07', prompt: 'A hand holding a cream phone against a glowing red background, slow turn towards the camera, clean product ad' }),
+  onPhone('meerkat', 1, 2 / 3, 'Cowboy meerkat'),
+];
+export const TRENDING_FILTERS_PHONE = TRENDING_FILTERS.slice(0, 5);

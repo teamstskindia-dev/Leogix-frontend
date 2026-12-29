@@ -27,7 +27,7 @@ interface AttachMenuProps {
   onCreateVideo?: () => void;
   // "Create GIF": the next message becomes a looping GIF
   onCreateGif?: () => void;
-  // The menu opens below the button (above it by default)
+  // The home screen's message box: the menu opens below the button, except on phones
   opensDown?: boolean;
 }
 
@@ -89,7 +89,7 @@ export const AttachMenu: React.FC<AttachMenuProps> = ({ canAttach, attachedCount
         aria-label="Add photos and files"
         aria-haspopup="menu"
         aria-expanded={open}
-        className={`w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 ${
+        className={`${opensDown ? 'h-9 w-9 rounded-full max-md:h-11 max-md:w-11 max-md:rounded-[14px] max-md:border max-md:border-leo-line' : 'h-9 w-9 rounded-full'} flex items-center justify-center transition-all active:scale-95 ${
           open
             ? 'bg-gray-100 dark:bg-zinc-800 text-gray-900 dark:text-zinc-100'
             : 'text-gray-600 dark:text-zinc-300 hover:text-gray-900 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800'
@@ -102,7 +102,7 @@ export const AttachMenu: React.FC<AttachMenuProps> = ({ canAttach, attachedCount
         <div
           role="menu"
           aria-label="Add to message"
-          className={`absolute ${opensDown ? 'top-full -right-24 sm:right-0 mt-3' : 'bottom-full left-0 mb-3'} w-72 z-30 rounded-2xl border border-gray-200 dark:border-zinc-700/80 bg-white dark:bg-[#202024] p-1.5 shadow-xl shadow-gray-300/40 dark:shadow-black/40 animate-in fade-in slide-in-from-bottom-1 duration-150`}
+          className={`absolute ${opensDown ? 'max-md:bottom-full max-md:left-0 max-md:mb-3 md:top-full md:right-0 md:mt-3' : 'bottom-full left-0 mb-3'} w-72 z-30 rounded-2xl border border-gray-200 dark:border-zinc-700/80 bg-white dark:bg-[#202024] p-1.5 shadow-xl shadow-gray-300/40 dark:shadow-black/40 animate-in fade-in slide-in-from-bottom-1 duration-150`}
         >
           {!canAttach && (
             <button

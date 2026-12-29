@@ -618,6 +618,9 @@ interface ChatWorkspaceProps {
   inputPlaceholder?: string;
   // What the sidebar or the search box asked the home screen to show
   homeRequest?: HomeRequest | null;
+  // Phones: the top of the home screen; and whether its Trending part is the one in view
+  homeHeader?: React.ReactNode;
+  onExploring?: (exploring: boolean) => void;
 }
 
 export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
@@ -642,6 +645,8 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   emptyState,
   inputPlaceholder,
   homeRequest,
+  homeHeader,
+  onExploring,
 }) => {
   const [inputText, setInputText] = useState('');
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
@@ -1247,7 +1252,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
 
   // ---------- Home screen: the hero's message box ----------
   const ideaPill =
-    'inline-flex items-center gap-1.5 rounded-full border border-leo-line px-3 py-1.5 text-left text-xs text-leo-muted transition-colors hover:border-[#a35ce4] hover:text-leo-text';
+    'inline-flex items-center gap-1.5 rounded-full border border-leo-line px-3 py-1.5 text-left text-xs max-md:shrink-0 max-md:whitespace-nowrap max-md:py-2 text-leo-muted transition-colors hover:border-[#a35ce4] hover:text-leo-text';
   const ideas = (list: string[]) =>
     !inputText.trim() &&
     list.map((idea) => (
@@ -1301,7 +1306,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
     </>
   );
   const labelOf = <T extends string>(options: { value: T; label: string }[], value: T) => options.find((o) => o.value === value)?.label;
-  const optionChip = <T extends string>(name: string, text: string | undefined, options: { value: T; label: string }[], value: T, onChange: (v: T) => void) => (
+  const optionChip = <T extends string>(name: string, text: React.ReactNode, options: { value: T; label: string }[], value: T, onChange: (v: T) => void) => (
     <ChipMenu
       label={name}
       menu={(close) => (
@@ -1316,7 +1321,8 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
         />
       )}
     >
-      {text}
+      {/* A long choice is cut on phones, where the row has to fit */}
+      <span className="flex max-md:block max-md:max-w-24 max-md:truncate max-[359px]:max-w-12">{text}</span>
     </ChipMenu>
   );
   const homeSettings = (
@@ -1338,23 +1344,25 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
           >
             {gifMode ? '4 sec' : '5 sec'}
           </ChipMenu>
-          {optionChip('Camera move', videoCamera ? labelOf(VIDEO_CAMERA_CHOICES, videoCamera) : 'Camera move', VIDEO_CAMERA_CHOICES, videoCamera, setVideoCamera)}
-          <ChipMenu
-            label="More video settings"
-            className="px-2.5"
-            menu={() => (
-              <div className="space-y-2 p-2">
-                <ChoiceRow label="Format" options={VIDEO_FORMAT_CHOICES} value={videoFormat} onChange={setVideoFormat} />
-                <ChoiceRow label="Style" options={VIDEO_STYLE_CHOICES} value={videoStyle} onChange={setVideoStyle} />
-                {!gifMode && <ChoiceRow label="Audio" options={VIDEO_AUDIO_CHOICES} value={videoAudio} onChange={setVideoAudio} />}
-              </div>
-            )}
-          >
-            <SlidersHorizontal className="h-4 w-4" />
-          </ChipMenu>
+          {optionChip('Camera move', videoCamera ? labelOf(VIDEO_CAMERA_CHOICES, videoCamera) : <>Camera<span className="max-md:hidden">&nbsp;move</span></>, VIDEO_CAMERA_CHOICES, videoCamera, setVideoCamera)}
         </>
       )}
     </>
+  );
+  const homeMore = composerMode === 'video' && (
+    <ChipMenu
+      label="More video settings"
+      className="px-2.5 max-md:border-transparent"
+      menu={() => (
+        <div className="space-y-2 p-2">
+          <ChoiceRow label="Format" options={VIDEO_FORMAT_CHOICES} value={videoFormat} onChange={setVideoFormat} />
+          <ChoiceRow label="Style" options={VIDEO_STYLE_CHOICES} value={videoStyle} onChange={setVideoStyle} />
+          {!gifMode && <ChoiceRow label="Audio" options={VIDEO_AUDIO_CHOICES} value={videoAudio} onChange={setVideoAudio} />}
+        </div>
+      )}
+    >
+      <SlidersHorizontal className="h-4 w-4" />
+    </ChipMenu>
   );
   const homePlaceholder = {
     chat: 'Ask Leo anything…',
@@ -1388,16 +1396,13 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
         onDropFiles={addFiles}
         top={homeTop}
         settings={homeSettings}
-        tools={
-          <>
-            {attachMenu(true)}
-            {writingTools}
-          </>
-        }
+        more={homeMore}
+        attach={attachMenu(true)}
+        tools={writingTools}
       />
       <p
         role={footer?.isError ? 'alert' : 'status'}
-        className={`mx-auto mt-2 w-fit rounded-full px-3 py-0.5 text-center text-xs text-white ${homeNotice || footer ? 'bg-black/60' : ''}`}
+        className={`mx-auto mt-2 w-fit rounded-full px-3 py-0.5 text-center text-xs text-white max-md:mt-1.5 ${homeNotice || footer ? 'bg-black/60' : 'max-md:text-[#7d7889]'}`}
       >
         {homeNote}{' '}
         {!homeNotice && footer?.action && (
@@ -1458,7 +1463,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
           ) : messages.length === 0 && emptyState ? (
             emptyState
           ) : messages.length === 0 ? (
-            <HomeView composer={homeComposer} onPreset={applyPreset} onComposerVisible={setIsHomeComposerVisible} trendingRef={trendingRef} />
+            <HomeView composer={homeComposer} onPreset={applyPreset} onComposerVisible={setIsHomeComposerVisible} trendingRef={trendingRef} header={homeHeader} onExploring={onExploring} />
           ) : (
             /* Active Conversation Messages */
             <div ref={contentRef} className="max-w-3xl mx-auto space-y-6">

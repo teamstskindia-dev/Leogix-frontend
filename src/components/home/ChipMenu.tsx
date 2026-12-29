@@ -53,7 +53,7 @@ export const ChipMenu: React.FC<ChipMenuProps> = ({ children, label, menu, up, a
         aria-expanded={open}
         aria-label={label}
         title={label}
-        className={`flex h-[38px] items-center rounded-xl border px-3 text-[13px] font-medium text-leo-text transition-colors hover:border-leo-dim hover:bg-leo-text/5 ${
+        className={`flex h-[38px] items-center rounded-xl border px-3 text-[13px] font-medium text-leo-text transition-colors hover:border-leo-dim hover:bg-leo-text/5 max-md:h-11 max-md:rounded-[14px] max-md:text-leo-text/80 max-[359px]:px-2 ${
           open ? 'border-leo-dim bg-leo-text/5' : 'border-leo-line'
         } ${className}`}
       >

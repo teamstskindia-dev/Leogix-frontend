@@ -28,7 +28,7 @@ interface HeaderBarProps {
   onToggleSidebar?: () => void;
   onNewSession?: () => void;
   chatTitle?: string;
-  // The home screen shows only the search box and notifications
+  // The home screen shows only the search box and notifications (phones: MobileHeader instead)
   isHome?: boolean;
   search?: React.ReactNode;
 }
@@ -53,7 +53,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   const sidebarKeys = useShortcut('B');
 
   return (
-    <header className={`relative bg-leo-bg ${isHome ? 'h-14 md:h-[81px] px-3.5 sm:px-6 md:px-10' : 'h-14 border-b border-leo-line px-3.5 sm:px-5'} flex items-center justify-between select-none z-20 shrink-0 transition-colors`}>
+    <header className={`relative bg-leo-bg ${isHome ? 'hidden h-[81px] px-10 md:flex' : 'flex h-14 border-b border-leo-line px-3.5 sm:px-5'} items-center justify-between select-none z-20 shrink-0 transition-colors`}>
       {/* Left: Sidebar toggle, new chat, product name */}
       <div className="flex items-center gap-1 sm:gap-2.5 min-w-0">
         {/* The open sidebar has its own collapse button */}

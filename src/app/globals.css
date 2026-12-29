@@ -200,6 +200,17 @@ pre, code {
   from { transform: translateX(0); }
   to { transform: translateX(-3%); }
 }
+/* Phones: the hero runs behind the header and fades into the page. The text on it is white in both
+   themes, so on a light page it fades lower down */
+.leo-hero-phone { background: linear-gradient(100deg, #dc5a6c 0%, #c4477e 27%, #a349a8 47%, #8a4dca 62%, #6460d2 82%, #546ddb 100%); }
+.leo-hero-fade { background: linear-gradient(180deg, rgba(10, 10, 15, 0.27) 0%, rgba(10, 10, 15, 0) 24%, rgba(10, 10, 15, 0) 37%, rgba(10, 10, 15, 0.2) 70%, var(--color-leo-bg) 98%); }
+.dark .leo-hero-fade { background: linear-gradient(180deg, rgba(10, 10, 15, 0.27) 0%, rgba(10, 10, 15, 0) 24%, rgba(10, 10, 15, 0) 37%, #0a0a0f 97%); }
+/* Rows that are swiped sideways */
+.leo-swipe { scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.leo-swipe::-webkit-scrollbar { display: none; }
+/* The bottom bar makes room for the on-screen keyboard (and on very short screens) */
+[data-keyboard] .leo-nav { display: none; }
+@media (max-height: 420px) { .leo-nav { display: none; } }
 /* Sidebar: the plan card, and the dimmed page behind the phone drawer */
 .leo-plan { background: linear-gradient(115deg, #fde6ea 0%, #efe5fd 48%, #e3e9fd 100%); }
 .dark .leo-plan { background: linear-gradient(125deg, #381c27 0%, #2a1a35 45%, #1c1f3c 100%); }
