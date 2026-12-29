@@ -14,7 +14,7 @@ export interface Preset {
 /** Sent from the sidebar or the search box to the home screen. A new `id` is a new request. */
 export interface HomeRequest {
   id: number;
-  // null: the home screen's default
+  // null: chat
   mode: ComposerMode | null;
   explore?: boolean;
   preset?: Preset;

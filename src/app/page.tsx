@@ -909,8 +909,7 @@ function LeogixApp() {
 
   // Global Keyboard Shortcuts (Ctrl/Cmd + K, B, Shift+O, \)
   const onNewChatShortcut = useEffectEvent(() => {
-    handleNewSession();
-    closeMobileSidebar();
+    openHome();
   });
   // Phones (or a narrow window): the sidebar is a drawer, so the shortcut opens / closes it
   const onSidebarShortcut = useEffectEvent(() => {
@@ -1058,7 +1057,7 @@ function LeogixApp() {
           onToggleSidebar={() =>
             isMobile ? setIsMobileSidebarOpen(true) : setIsSidebarCollapsed(!isSidebarCollapsed)
           }
-          onNewSession={handleNewSession}
+          onNewSession={() => openHome()}
           isHome={isHome}
           search={
             <HeaderSearch
@@ -1118,7 +1117,7 @@ function LeogixApp() {
       <CommandPalette
         isOpen={isCommandPaletteOpen}
         onClose={() => setIsCommandPaletteOpen(false)}
-        onNewSession={handleNewSession}
+        onNewSession={() => openHome()}
         onToggleArtifactPanel={() => setIsArtifactPanelOpen(!isArtifactPanelOpen)}
         onToggleSidebar={() =>
           isMobile ? setIsMobileSidebarOpen((prev) => !prev) : setIsSidebarCollapsed((prev) => !prev)

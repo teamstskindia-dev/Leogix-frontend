@@ -431,10 +431,6 @@ const VIDEO_IDEAS = [
   'A cute robot waving hello, 3D cartoon',
 ];
 
-// The home screen opens on Video for signed-in users, as designed (guests, who can't make videos,
-// start on Chat). Change it here to open on another mode
-const HOME_DEFAULT_MODE: ComposerMode = 'video';
-
 /** "1:05": how long the clip has been in the making. */
 function useElapsed(startedAt?: number) {
   const [now, setNow] = useState(() => Date.now());
@@ -675,9 +671,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   // The home screen: no chat, project or library open
   const isHome = !hasMessages && !isConversationLoading && !emptyState;
-  // What the next message makes: picked in the + menu or on the home screen (null: the default)
+  // What the next message makes: picked in the + menu or on the home screen (null: chat)
   const [pickedMode, setPickedMode] = useState<ComposerMode | null>(null);
-  const composerMode = pickedMode ?? (isHome && canAttach ? HOME_DEFAULT_MODE : 'chat');
+  const composerMode = pickedMode ?? 'chat';
   const imageMode = composerMode === 'image';
   const videoMode = composerMode === 'video';
   // Style / shape for that picture ('' = Auto: Leo decides from the description)
@@ -694,7 +690,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   const [videoFormat, setVideoFormat] = useState<VideoFormat>('video');
   const gifMode = videoMode && videoFormat === 'gif';
 
-  // Entering or leaving the home screen starts from the default mode: a mode picked there never
+  // Entering or leaving the home screen goes back to chat: a mode picked there never
   // carries over into a chat that is opened next
   const [wasHome, setWasHome] = useState(isHome);
   if (wasHome !== isHome) {
