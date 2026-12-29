@@ -212,7 +212,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           onClick={onNewSession}
           title={`New chat (${newChatKeys})`}
           aria-label="New chat"
-          className={`flex h-12 items-center justify-center gap-2.5 rounded-2xl border border-leo-line bg-white text-base font-bold text-[#1a1a1a] transition hover:bg-[#ece8f4] dark:border-transparent active:scale-[0.98] ${
+          className={`flex h-12 items-center justify-center gap-2.5 rounded-2xl leo-gradient text-base font-bold text-white transition hover:brightness-110 active:scale-[0.98] dark:bg-white dark:bg-none! dark:text-[#1a1a1a] dark:hover:bg-[#ece8f4] dark:hover:brightness-100 ${
             isCollapsed ? 'mx-auto w-10 max-w-full' : 'w-full'
           }`}
         >
