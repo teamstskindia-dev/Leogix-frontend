@@ -200,6 +200,12 @@ pre, code {
   from { transform: translateX(0); }
   to { transform: translateX(-3%); }
 }
+/* Sidebar: the plan card, and the dimmed page behind the phone drawer */
+.leo-plan { background: linear-gradient(115deg, #fde6ea 0%, #efe5fd 48%, #e3e9fd 100%); }
+.dark .leo-plan { background: linear-gradient(125deg, #381c27 0%, #2a1a35 45%, #1c1f3c 100%); }
+.leo-fade { animation: leo-fade 0.2s ease-out both; }
+@keyframes leo-fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
+  .leo-fade { animation: none; }
   .leo-rise, .leo-pop, .leo-waves { animation: none; }
 }

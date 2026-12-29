@@ -27,10 +27,12 @@ import {
   Sun,
   Trash2,
   Video,
+  X,
   type LucideIcon,
 } from 'lucide-react';
 import { Project, Session } from '@/types';
 import { useAuth } from '@/context/AuthContext';
+import { useChatKinds } from '@/hooks/useChatKinds';
 import { useShortcut } from '@/hooks/useShortcut';
 import { useDismiss } from './home/ChipMenu';
 import type { ComposerMode } from './home/homeContent';
@@ -70,7 +72,7 @@ interface SidebarProps {
   onOpenLibrary?: () => void;
 }
 
-const NAV_ROW = 'flex h-[42px] w-full items-center gap-3 rounded-xl px-3 text-[15px] font-medium transition-colors';
+const NAV_ROW = 'flex h-11 w-full items-center gap-[13px] rounded-xl px-[13px] text-[15px] font-medium transition-colors active:scale-[0.99]';
 const ICON_BUTTON = 'flex h-9 w-9 items-center justify-center rounded-xl text-leo-muted transition-colors hover:bg-leo-text/5 hover:text-leo-text';
 
 const NavRow: React.FC<{
@@ -79,35 +81,37 @@ const NavRow: React.FC<{
   active?: boolean;
   collapsed?: boolean;
   onClick: () => void;
-  expanded?: boolean;
-}> = ({ icon: Icon, label, active, collapsed, onClick, expanded }) => (
+}> = ({ icon: Icon, label, active, collapsed, onClick }) => (
   <button
     type="button"
     onClick={onClick}
     title={collapsed ? label : undefined}
     aria-label={collapsed ? label : undefined}
     aria-current={active ? 'page' : undefined}
-    aria-expanded={expanded}
     className={`${collapsed ? 'mx-auto flex h-10 w-10 items-center justify-center rounded-xl transition-colors' : NAV_ROW} ${
       active ? 'bg-leo-active text-leo-text' : 'text-leo-muted hover:bg-leo-text/5 hover:text-leo-text'
     }`}
   >
     <Icon className="h-[18px] w-[18px] shrink-0" />
     {!collapsed && <span>{label}</span>}
-    {expanded !== undefined && <ChevronRight className={`ml-auto h-4 w-4 transition-transform ${expanded ? 'rotate-90' : ''}`} />}
   </button>
 );
 
-const SectionLabel: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="flex items-center gap-1.5 px-3 pb-2 pt-4 text-xs font-semibold uppercase tracking-[0.08em] text-leo-dim">{children}</div>
-);
+const SECTION_LABEL = 'px-3 text-xs font-semibold uppercase leading-4 tracking-[0.08em] text-leo-dim';
 
-const CREATE: { mode: ComposerMode; label: string; icon: LucideIcon }[] = [
-  { mode: 'chat', label: 'Chat', icon: MessageCircle },
-  { mode: 'image', label: 'Image', icon: ImageIcon },
-  { mode: 'video', label: 'Video', icon: Video },
-  { mode: 'pdf', label: 'PDF', icon: FileText },
+const CREATE: { mode: ComposerMode; label: string; icon: LucideIcon; color: string }[] = [
+  { mode: 'chat', label: 'Chat', icon: MessageCircle, color: 'bg-[#f6667c]' },
+  { mode: 'image', label: 'Image', icon: ImageIcon, color: 'bg-[#e24d9c]' },
+  { mode: 'video', label: 'Video', icon: Video, color: 'bg-[#9a5bef]' },
+  { mode: 'pdf', label: 'PDF', icon: FileText, color: 'bg-[#5980f6]' },
 ];
+
+/** The icon of a chat in Recent: what Leo made in it, or a plain chat. */
+function chatIcon(session: Session, made: 'image' | 'video' | undefined): LucideIcon {
+  if (made) return made === 'video' ? Video : ImageIcon;
+  // Leo's last reply is a PDF (it arrives as a ```pdf block)
+  return session.previewSnippet.includes('```pdf') ? FileText : MessageCircle;
+}
 
 export const Sidebar: React.FC<SidebarProps> = ({
   sessions,
@@ -157,28 +161,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, [drawerOpen, onCloseMobile]);
 
   // Chats inside a project are listed on the project's page, not here (like ChatGPT / Claude).
-  // Pinned chats get their own section on top; the rest are listed newest first
+  // Pinned chats come first; the rest are listed newest first
   const looseSessions = sessions.filter((s) => !s.projectId);
-  const sections = [
-    { label: 'Pinned', items: looseSessions.filter((s) => s.pinned) },
-    { label: 'Recent', items: looseSessions.filter((s) => !s.pinned) },
-  ].filter((g) => g.items.length > 0);
+  const recent = [...looseSessions.filter((s) => s.pinned), ...looseSessions.filter((s) => !s.pinned)];
+  const chatKinds = useChatKinds(user?.id, `${sessions[0]?.id ?? ''}|${activeSessionId}`);
   const isLoadingList = isAuthLoading || (!!user && isLoadingSessions && sessions.length === 0);
 
   return (
     <>
     {/* Mobile: dim the chat behind the open drawer; tapping it closes the drawer */}
     {isMobile && mobileOpen && (
-      <div className="fixed inset-0 z-30 bg-black/50 md:hidden" onClick={onCloseMobile} aria-hidden="true" />
+      <div className="fixed inset-0 z-30 leo-fade bg-black/60 md:hidden" onClick={onCloseMobile} aria-hidden="true" />
     )}
     <aside
       inert={isMobile && !mobileOpen}
-      className={`fixed md:relative inset-y-0 left-0 z-40 md:z-30 h-full flex flex-col bg-leo-side border-r border-leo-line/70 transition-[transform,width] duration-200 select-none shrink-0 ${
+      className={`fixed md:relative inset-y-0 left-0 z-40 md:z-30 h-full flex flex-col bg-leo-side border-r border-leo-line rounded-r-[28px] transition-[transform,width] duration-200 select-none shrink-0 ${
         mobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
-      } md:translate-x-0 md:shadow-none w-[85vw] max-w-72 ${isCollapsed ? 'md:w-16' : 'md:w-[260px]'}`}
+      } md:translate-x-0 md:shadow-none w-[85vw] max-w-[310px] ${isCollapsed ? 'md:w-16' : 'md:w-[260px]'}`}
     >
       {/* Logo and collapse */}
-      <div className={`flex items-center pt-5 ${isCollapsed ? 'justify-center' : 'justify-between pl-5 pr-3.5'}`}>
+      <div className={`flex shrink-0 items-center pt-4 ${isCollapsed ? 'justify-center' : 'justify-between pl-[18px] pr-[18px]'}`}>
         {isCollapsed ? (
           <button onClick={onToggleCollapse} title="Expand sidebar" aria-label="Expand sidebar" className="h-10 w-10 rounded-[10px] bg-white p-1 transition-transform hover:scale-105">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -191,26 +193,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src="/logo-chart-transparent.png" alt="" className="h-full w-full object-contain" />
               </span>
-              <span className="text-lg font-semibold text-leo-text">Ask Leo</span>
+              <span className="text-[19px] font-semibold text-leo-text">Ask Leo</span>
             </button>
             <button
               onClick={isMobile ? onCloseMobile : onToggleCollapse}
               title={isMobile ? 'Close sidebar' : 'Collapse sidebar'}
               aria-label={isMobile ? 'Close sidebar' : 'Collapse sidebar'}
-              className={ICON_BUTTON}
+              className="flex h-11 w-11 items-center justify-center rounded-[14px] bg-leo-text/5 text-leo-muted transition hover:bg-leo-text/10 hover:text-leo-text active:scale-95"
             >
-              <PanelLeft className="h-4 w-4" />
+              {isMobile ? <X className="h-[18px] w-[18px]" /> : <PanelLeft className="h-[18px] w-[18px]" />}
             </button>
           </>
         )}
       </div>
 
-      <div className="px-3.5 pb-[18px] pt-[18px]">
+      <div className="shrink-0 px-3.5 py-4">
         <button
           onClick={onNewSession}
           title={`New chat (${newChatKeys})`}
           aria-label="New chat"
-          className={`leo-gradient flex h-11 items-center justify-center gap-2.5 rounded-[14px] text-[15px] font-semibold text-white transition hover:brightness-110 active:scale-[0.98] ${
+          className={`flex h-12 items-center justify-center gap-2.5 rounded-2xl border border-leo-line bg-white text-base font-bold text-[#1a1a1a] transition hover:bg-[#ece8f4] dark:border-transparent active:scale-[0.98] ${
             isCollapsed ? 'mx-auto w-10 max-w-full' : 'w-full'
           }`}
         >
@@ -219,18 +221,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
       </div>
 
-      <nav className={`min-h-0 flex-1 overflow-y-auto pb-3 ${isCollapsed ? 'space-y-1 px-2' : 'px-3.5'}`} aria-label="Main">
+      <nav className={`min-h-0 flex-1 overflow-y-auto pb-3 ${isCollapsed ? 'px-2' : 'px-3.5'}`} aria-label="Main">
         <div className="space-y-0.5">
           <NavRow icon={House} label="Home" active={isHome} collapsed={isCollapsed} onClick={() => onOpenHome(null)} />
           <NavRow icon={Compass} label="Explore" collapsed={isCollapsed} onClick={onExplore} />
-        </div>
-        {!isCollapsed && <SectionLabel>Create</SectionLabel>}
-        <div className="space-y-0.5">
-          {CREATE.map(({ mode, label, icon }) => (
-            <NavRow key={mode} icon={icon} label={label} collapsed={isCollapsed} onClick={() => onOpenHome(mode)} />
-          ))}
-        </div>
-        <div className={isCollapsed ? '' : 'mt-4 space-y-0.5'}>
           {/* Guests have no library: they are asked to log in */}
           {onOpenLibrary && (
             <NavRow
@@ -241,38 +235,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onClick={() => (user ? onOpenLibrary() : openAuthModal('login'))}
             />
           )}
-          {!isCollapsed && user && onNewProject && (
-            <>
-              <NavRow icon={Folder} label="Projects" expanded={showProjects} onClick={() => setProjectsOpen(!showProjects)} />
-              {showProjects && (
-                <div className="space-y-0.5 pl-4">
-                  <button onClick={onNewProject} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-leo-muted transition-colors hover:bg-leo-text/5 hover:text-leo-text">
-                    <FolderPlus className="h-4 w-4 shrink-0" />
-                    New project
-                  </button>
-                  {projects.map((p) => (
-                    <button
-                      key={p.id}
-                      onClick={() => onSelectProject?.(p.id)}
-                      title={p.name}
-                      aria-current={activeProjectId === p.id ? 'page' : undefined}
-                      className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm transition-colors ${
-                        activeProjectId === p.id ? 'bg-leo-active text-leo-text' : 'text-leo-muted hover:bg-leo-text/5 hover:text-leo-text'
-                      }`}
-                    >
-                      <Folder className="h-4 w-4 shrink-0" />
-                      <span className="truncate">{p.name}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
+        </div>
+
+        {!isCollapsed && <div className={`${SECTION_LABEL} pb-[7px] pt-[13px]`}>Create</div>}
+        <div className={isCollapsed ? 'mt-3 space-y-2' : 'grid grid-cols-2 gap-2'}>
+          {CREATE.map(({ mode, label, icon: Icon, color }) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => onOpenHome(mode)}
+              title={isCollapsed ? label : undefined}
+              aria-label={label}
+              className={`group flex items-center transition active:scale-[0.97] ${
+                isCollapsed
+                  ? 'mx-auto h-10 w-10 justify-center rounded-xl hover:bg-leo-text/5'
+                  : 'h-[52px] min-w-0 gap-2.5 rounded-[14px] border border-leo-line bg-leo-card px-3 text-[15px] font-medium text-leo-text hover:border-leo-dim'
+              }`}
+            >
+              <span className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[10px] text-white transition-transform group-hover:scale-105 ${color}`}>
+                <Icon className="h-[15px] w-[15px]" />
+              </span>
+              {!isCollapsed && label}
+            </button>
+          ))}
         </div>
 
         {isCollapsed ? null : isLoadingList ? (
           <div className="animate-pulse" aria-busy="true" aria-label="Loading chats">
-            <SectionLabel>Recent</SectionLabel>
+            <div className={`${SECTION_LABEL} pb-1.5 pt-[17px]`}>Recent</div>
             {['w-4/5', 'w-2/3', 'w-11/12', 'w-3/4'].map((w) => (
               <div key={w} className="px-3 py-3">
                 <div className={`h-3.5 ${w} rounded bg-leo-text/10`} />
@@ -286,43 +276,75 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <p className="mt-1 text-[13px] leading-[19px] text-leo-dim">Log in to keep your conversations and continue them on any device.</p>
           </div>
         ) : (
-          sections.map(({ label, items }) => (
-            <div key={label}>
-              <SectionLabel>
-                {label === 'Pinned' && <Pin className="h-3 w-3" />}
-                {label}
-              </SectionLabel>
-              <div className="space-y-0.5">
-                {items.map((session) => (
-                  <SessionRow
-                    key={session.id}
-                    session={session}
-                    isActive={activeSessionId === session.id}
-                    onSelect={() => onSelectSession(session.id)}
-                    onDelete={() => onDeleteSession(session.id)}
-                    onRename={(title) => onRenameSession(session.id, title)}
-                    onTogglePin={() => onTogglePin(session.id, !session.pinned)}
-                    projects={projects}
-                    onMoveToProject={onMoveToProject && ((projectId) => onMoveToProject(session.id, projectId))}
-                  />
+          <>
+            <div className="flex items-center justify-between pb-1.5 pt-[17px]">
+              <div className={SECTION_LABEL}>Recent</div>
+              {onNewProject && (
+                <button
+                  type="button"
+                  onClick={() => setProjectsOpen(!showProjects)}
+                  aria-expanded={showProjects}
+                  className="flex items-center gap-1 rounded-md px-1.5 text-xs font-medium leading-4 text-leo-dim transition-colors hover:text-leo-text"
+                >
+                  Projects
+                  <ChevronRight className={`h-3 w-3 transition-transform ${showProjects ? 'rotate-90' : ''}`} />
+                </button>
+              )}
+            </div>
+            {onNewProject && showProjects && (
+              <div className="mb-2 space-y-0.5 rounded-[14px] border border-leo-line p-1">
+                <button onClick={onNewProject} className="flex w-full items-center gap-2 rounded-[10px] px-2.5 py-2 text-sm text-leo-muted transition-colors hover:bg-leo-text/5 hover:text-leo-text">
+                  <FolderPlus className="h-4 w-4 shrink-0" />
+                  New project
+                </button>
+                {projects.map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => onSelectProject?.(p.id)}
+                    title={p.name}
+                    aria-current={activeProjectId === p.id ? 'page' : undefined}
+                    className={`flex w-full items-center gap-2 rounded-[10px] px-2.5 py-2 text-left text-sm transition-colors ${
+                      activeProjectId === p.id ? 'bg-leo-active text-leo-text' : 'text-leo-muted hover:bg-leo-text/5 hover:text-leo-text'
+                    }`}
+                  >
+                    <Folder className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{p.name}</span>
+                  </button>
                 ))}
               </div>
+            )}
+            {recent.length === 0 && <p className="px-3 py-2 text-[13px] leading-[19px] text-leo-dim">Your chats will show up here.</p>}
+            <div className="space-y-0.5">
+              {recent.map((session) => (
+                <SessionRow
+                  key={session.id}
+                  session={session}
+                  icon={chatIcon(session, chatKinds.get(session.id))}
+                  isActive={activeSessionId === session.id}
+                  onSelect={() => onSelectSession(session.id)}
+                  onDelete={() => onDeleteSession(session.id)}
+                  onRename={(title) => onRenameSession(session.id, title)}
+                  onTogglePin={() => onTogglePin(session.id, !session.pinned)}
+                  projects={projects}
+                  onMoveToProject={onMoveToProject && ((projectId) => onMoveToProject(session.id, projectId))}
+                />
+              ))}
             </div>
-          ))
+          </>
         )}
       </nav>
 
-      <div className={`shrink-0 pb-4 pt-2 ${isCollapsed ? 'px-2' : 'px-3.5'}`}>
+      <div className={`shrink-0 pb-5 pt-2 ${isCollapsed ? 'px-2' : 'px-3.5'}`}>
         {user && !isPro && !isCollapsed && (
-          <div className="mb-3 rounded-[18px] border border-leo-line bg-leo-card p-4">
-            <div className="text-base font-semibold leading-5 text-leo-text">Free plan</div>
-            <p className="mt-1.5 text-[13px] leading-[19px] text-leo-dim">Upgrade for longer videos, bigger PDFs and more creations each day.</p>
+          <div className="leo-plan mb-3.5 rounded-[20px] border border-leo-line p-4">
+            <div className="text-[15px] font-semibold leading-5 text-leo-text">Free plan</div>
+            <p className="mt-1 text-[13px] leading-[19px] text-leo-muted">Free up to a limit. Upgrade to keep creating.</p>
             {/* Payments may be switched off on the backend: there is nothing to open then */}
             <button
               onClick={onUpgrade}
               disabled={!onUpgrade}
               title={onUpgrade ? undefined : 'Upgrades are not available yet'}
-              className="mt-3.5 h-11 w-full rounded-[14px] bg-[#17141f] text-base font-medium text-white transition enabled:hover:opacity-90 enabled:active:scale-[0.98] disabled:cursor-not-allowed dark:bg-[#f4f1f8] dark:text-[#17141f]"
+              className="mt-3 h-11 w-full rounded-[14px] bg-white text-sm font-bold text-[#2a1746] transition enabled:hover:bg-[#ece8f4] enabled:active:scale-[0.98] disabled:cursor-not-allowed"
             >
               Upgrade
             </button>
@@ -419,7 +441,7 @@ const ProfileMenu: React.FC<{
         title={name}
         className={`flex items-center gap-2.5 rounded-xl transition-colors hover:bg-leo-text/5 ${collapsed ? 'mx-auto p-1' : 'w-full px-2 py-1.5 text-left'}`}
       >
-        <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full bg-leo-active text-[13px] font-semibold text-leo-text">{initials}</span>
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-leo-text/[0.13] text-[13px] font-semibold text-leo-text">{initials}</span>
         {!collapsed && (
           <span className="min-w-0">
             <span className="flex items-center gap-1.5 text-sm font-semibold leading-[18px] text-leo-text">
@@ -428,7 +450,7 @@ const ProfileMenu: React.FC<{
                 <span className="rounded bg-leo-active px-1.5 text-[10px] font-semibold text-leo-link">{user.role === 'admin' ? 'Admin' : 'Pro'}</span>
               )}
             </span>
-            <span className="block text-xs leading-4 text-leo-dim">Settings</span>
+            <span className="block text-xs leading-4 text-leo-dim">Account &amp; settings</span>
           </span>
         )}
       </button>
@@ -438,6 +460,7 @@ const ProfileMenu: React.FC<{
 
 interface SessionRowProps {
   session: Session;
+  icon: LucideIcon;
   isActive: boolean;
   onSelect: () => void;
   onDelete: () => void;
@@ -453,6 +476,7 @@ const MENU_WIDTH = 168;
 /** One chat in the list. Right-click (or the ⋯ button, for touch screens) opens Pin / Rename / Delete. */
 const SessionRow: React.FC<SessionRowProps> = ({
   session,
+  icon: Icon,
   isActive,
   onSelect,
   onDelete,
@@ -507,7 +531,7 @@ const SessionRow: React.FC<SessionRowProps> = ({
         e.preventDefault();
         openMenu(e.clientX, e.clientY);
       }}
-      className={`group flex items-center justify-between px-3 py-2 rounded-xl cursor-pointer transition-colors relative text-sm ${
+      className={`group flex h-11 items-center justify-between px-3 rounded-xl cursor-pointer transition-colors relative text-sm ${
         isActive || menuAt ? 'bg-leo-active text-leo-text' : 'text-leo-muted hover:bg-leo-text/5 hover:text-leo-text'
       }`}
     >
@@ -529,8 +553,9 @@ const SessionRow: React.FC<SessionRowProps> = ({
         />
       ) : (
         <div className="flex items-center gap-3 truncate pr-2" title={`${session.title} · ${session.dateGroup}`}>
-          <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+          <Icon className="h-3.5 w-3.5 shrink-0 text-leo-dim" />
           <span className="truncate">{session.title}</span>
+          {session.pinned && <Pin className="h-3 w-3 shrink-0 text-leo-dim" aria-label="Pinned" />}
         </div>
       )}
 

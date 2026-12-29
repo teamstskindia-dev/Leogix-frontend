@@ -11,6 +11,6 @@ The home screen follows the Ask Leo design. These parts of it have no backend ye
 | Explore / Trending | Shows a fixed list in `src/components/home/homeContent.ts`, filtered in the browser | A curated feed: media URL, type, category, duration and prompt, with paging |
 | Trending videos | Still pictures with a duration label | Real clips, delivered by the feed above |
 | Library in the search box | Searches chats and the Trending ideas, not library files | A text query on `GET /uploads/library` |
-| Icons in Recent | Every chat has the chat icon | The conversation list needs a type per chat: chat, image, video or PDF |
+| Icons in Recent | Image and video icons come from the newest page of the library, the PDF icon from the start of Leo's last reply. Older chats, and PDFs with a longer introduction, show the chat icon | The conversation list needs a type per chat: chat, image, video or PDF |
 | PDF mode | Sends a normal message, with "Create a PDF: " added when the text doesn't mention a PDF and no file is attached | Optional: a `pdf` value for `mode`, so the wording isn't needed |
 | Upgrade button | Opens the plans. Disabled while payments are off | None: set up the existing payment settings |
