@@ -58,10 +58,10 @@ export const HomeView: React.FC<HomeViewProps> = ({ composer, onPreset, onCompos
         <PhoneBackdrop />
         <div className="relative">
           {header}
-          <h1 className="text-[36px] font-semibold leading-[38px] tracking-[-0.03em] text-white max-md:mt-[114px] max-md:max-w-[300px] max-md:px-1.5 md:text-center md:text-[44px] md:font-bold md:leading-[1.1] xl:text-[56px]">
+          <h1 className="text-[36px] font-semibold leading-[38px] tracking-[-0.03em] text-white max-md:mt-[114px] max-md:max-w-[300px] max-md:px-1.5 md:text-center md:text-[44px] md:font-bold md:leading-[1.1] md:dark:translate-y-[5px] xl:text-[56px]">
             What should we make today?
           </h1>
-          <p className="text-base leading-[23px] text-white max-md:mt-3.5 max-md:px-1.5 md:font-medium md:mx-auto md:mt-3 md:text-center md:text-lg md:leading-6">
+          <p className="text-base leading-[23px] text-white max-md:mt-3.5 max-md:px-1.5 md:font-medium md:dark:translate-y-[3px] md:dark:font-normal md:mx-auto md:mt-3 md:text-center md:text-lg md:leading-6">
             Ask a question, or make an image, a video or a PDF.<span className="max-md:hidden"> Leo handles the rest.</span>
           </p>
           <div ref={composerRef} className="leo-rise mx-auto mt-[38px] max-w-[860px] md:mt-[34px]">
@@ -93,7 +93,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ composer, onPreset, onCompos
         </div>
       </section>
 
-      <section className="mt-9 md:mt-[54px]">
+      <section className="mt-9 md:mt-[54px] md:dark:mt-[56px]">
         <SectionTitle title="New on Leo" />
         <div className="mt-[11px] grid gap-3 md:mt-3.5 md:gap-3.5 lg:grid-cols-[543fr_543fr]">
           <div className="group relative flex min-h-[361px] flex-col items-start justify-end overflow-hidden rounded-[24px] p-7 max-md:min-h-[300px] max-md:rounded-[28px] max-md:p-5">
@@ -104,11 +104,11 @@ export const HomeView: React.FC<HomeViewProps> = ({ composer, onPreset, onCompos
               className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.03]"
             />
             <span className="absolute inset-0 bg-gradient-to-t from-[#0a0a0f]/90 via-[#0a0a0f]/45 to-transparent" />
-            <span className="leo-gradient-warm relative rounded-full px-2.5 py-1 text-xs font-semibold leading-[18px] text-white max-md:h-6 max-md:bg-white max-md:bg-none! max-md:py-[3px] max-md:text-[#17141f]">New</span>
-            <h3 className="relative mt-2 max-w-[340px] text-[26px] font-bold leading-[1.1] tracking-[-0.01em] text-white max-md:mt-1 max-md:text-[25px] max-md:font-semibold max-md:leading-7 md:text-[32px]">
+            <span className="leo-gradient-warm relative rounded-full px-2.5 py-1 text-xs font-semibold leading-[18px] text-white dark:bg-white dark:bg-none! dark:text-[#17141f] max-md:h-6 max-md:bg-white max-md:bg-none! max-md:py-[3px] max-md:text-[#17141f]">New</span>
+            <h3 className="relative mt-2 max-w-[340px] text-[26px] font-bold leading-[1.1] tracking-[-0.01em] text-white max-md:mt-1 max-md:text-[25px] max-md:font-semibold max-md:leading-7 md:text-[32px] md:dark:mt-2.5 md:dark:font-semibold">
               Video studio: smoother motion, longer clips
             </h3>
-            <p className="relative mt-3 text-[15px] leading-6 text-white/85 max-md:mt-[9px] max-md:text-sm max-md:leading-[19px]">Add a start and end frame and let Leo fill the scene between them.</p>
+            <p className="relative mt-3 text-[15px] leading-6 text-white/85 max-md:mt-[9px] max-md:text-sm max-md:leading-[19px] md:dark:mt-2 md:dark:text-white/75">Add a start and end frame and let Leo fill the scene between them.</p>
             <button
               type="button"
               onClick={() => onPreset(VIDEO_STUDIO_PRESET)}
@@ -247,7 +247,7 @@ const Trending: React.FC<{ sectionRef: React.RefObject<HTMLElement | null>; onPr
   const count = useSyncExternalStore(subscribeWidth, columnCount, () => 5);
   const columns = toColumns((isMobile ? TRENDING_PHONE : TRENDING).filter((item) => matchesFilter(item, filter)), count, filter === 'All' && count === (isMobile ? 2 : 5));
   return (
-    <section ref={sectionRef} className="scroll-mt-4 pt-[31px] md:pt-[52px]">
+    <section ref={sectionRef} className="scroll-mt-4 pt-[31px] md:pt-[52px] md:dark:pt-[55px]">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2.5 md:gap-y-3">
         <SectionTitle title="Trending on Leo" hint="Picked by the Leogix team. Tap one to make your own." />
         <div className="leo-swipe flex max-w-full gap-1.5 overflow-x-auto max-md:-mx-4 max-md:max-w-none max-md:basis-[calc(100%+2rem)] max-md:px-5" role="group" aria-label="Filter trending">
@@ -259,7 +259,7 @@ const Trending: React.FC<{ sectionRef: React.RefObject<HTMLElement | null>; onPr
               aria-pressed={filter === f}
               className={`h-9 shrink-0 rounded-full border px-3.5 text-[13px] font-medium transition-colors max-md:h-10 ${
                 filter === f
-                  ? 'leo-gradient-warm border-transparent text-white max-md:bg-[#17141f] max-md:bg-none! max-md:dark:bg-white max-md:dark:text-[#17141f]'
+                  ? 'leo-gradient-warm border-transparent text-white dark:bg-white dark:bg-none! dark:text-[#17141f] max-md:bg-[#17141f] max-md:bg-none! max-md:dark:bg-white max-md:dark:text-[#17141f]'
                   : 'border-leo-line text-leo-text hover:border-leo-dim hover:bg-leo-text/5 max-md:text-leo-text/80'
               }`}
             >

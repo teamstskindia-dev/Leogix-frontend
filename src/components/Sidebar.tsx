@@ -75,7 +75,7 @@ interface SidebarProps {
   onOpenSearch?: () => void;
 }
 
-const NAV_ROW = 'flex h-11 w-full items-center gap-[13px] rounded-xl px-[13px] text-[15px] font-medium transition-colors active:scale-[0.99]';
+const NAV_ROW = 'flex w-full items-center gap-[13px] rounded-xl px-[13px] text-[15px] font-medium transition-colors active:scale-[0.99]';
 const ICON_BUTTON = 'flex h-9 w-9 items-center justify-center rounded-xl text-leo-muted transition-colors hover:bg-leo-text/5 hover:text-leo-text';
 
 const NavRow: React.FC<{
@@ -83,15 +83,16 @@ const NavRow: React.FC<{
   label: string;
   active?: boolean;
   collapsed?: boolean;
+  compact?: boolean;
   onClick: () => void;
-}> = ({ icon: Icon, label, active, collapsed, onClick }) => (
+}> = ({ icon: Icon, label, active, collapsed, compact, onClick }) => (
   <button
     type="button"
     onClick={onClick}
     title={collapsed ? label : undefined}
     aria-label={collapsed ? label : undefined}
     aria-current={active ? 'page' : undefined}
-    className={`${collapsed ? 'mx-auto flex h-10 w-10 items-center justify-center rounded-xl transition-colors' : NAV_ROW} ${
+    className={`${collapsed ? 'mx-auto flex h-10 w-10 items-center justify-center rounded-xl transition-colors' : `${NAV_ROW} ${compact ? 'h-[42px]' : 'h-11'}`} ${
       active ? 'bg-leo-active text-leo-text' : 'text-leo-muted hover:bg-leo-text/5 hover:text-leo-text'
     }`}
   >
@@ -172,6 +173,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const looseSessions = sessions.filter((s) => !s.projectId);
   const recent = [...looseSessions.filter((s) => s.pinned), ...looseSessions.filter((s) => !s.pinned)];
   const chatKinds = useChatKinds(user?.id, `${sessions[0]?.id ?? ''}|${activeSessionId}`);
+  // The dark design for wide screens lists what to create; the light theme and the phone drawer show tiles
+  const isList = theme === 'dark' && !isMobile;
+  const libraryRow = onOpenLibrary && (
+    <NavRow
+      icon={LayoutGrid}
+      label="Library"
+      active={isLibraryOpen}
+      collapsed={isCollapsed}
+      compact={isList}
+      // Guests have no library: they are asked to log in
+      onClick={() => (user ? onOpenLibrary() : openAuthModal('login'))}
+    />
+  );
   const isLoadingList = isAuthLoading || (!!user && isLoadingSessions && sessions.length === 0);
 
   return (
@@ -182,12 +196,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
     )}
     <aside
       inert={isMobile && !mobileOpen}
-      className={`fixed md:relative inset-y-0 left-0 z-40 md:z-30 h-full flex flex-col bg-leo-side border-r border-leo-line rounded-r-[28px] transition-[transform,width] duration-200 select-none shrink-0 ${
+      className={`fixed md:relative inset-y-0 left-0 z-40 md:z-30 h-full flex flex-col bg-leo-side border-r ${isList ? 'border-leo-line/70' : 'border-leo-line rounded-r-[28px]'} transition-[transform,width] duration-200 select-none shrink-0 ${
         mobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
       } md:translate-x-0 md:shadow-none w-[85vw] max-w-[310px] ${isCollapsed ? 'md:w-16' : 'md:w-[260px]'}`}
     >
       {/* Logo and collapse */}
-      <div className={`flex shrink-0 items-center pt-4 ${isCollapsed ? 'justify-center' : 'justify-between pl-[18px] pr-[18px]'}`}>
+      <div className={`flex shrink-0 items-center ${isList ? 'pt-5' : 'pt-4'} ${isCollapsed ? 'justify-center' : isList ? 'justify-between pl-5 pr-5' : 'justify-between px-[18px]'}`}>
         {isCollapsed ? (
           <button onClick={onToggleCollapse} title="Expand sidebar" aria-label="Expand sidebar" className="h-10 w-10 rounded-[10px] bg-white p-1 transition-transform hover:scale-105">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -200,26 +214,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src="/logo-chart-transparent.png" alt="" className="h-full w-full object-contain" />
               </span>
-              <span className="text-[19px] font-semibold text-leo-text">Ask Leo</span>
+              <span className={`${isList ? 'text-lg' : 'text-[19px]'} font-semibold text-leo-text`}>Ask Leo</span>
             </button>
             <button
               onClick={isMobile ? onCloseMobile : onToggleCollapse}
               title={isMobile ? 'Close sidebar' : 'Collapse sidebar'}
               aria-label={isMobile ? 'Close sidebar' : 'Collapse sidebar'}
-              className="flex h-11 w-11 items-center justify-center rounded-[14px] bg-leo-text/5 text-leo-muted transition hover:bg-leo-text/10 hover:text-leo-text active:scale-95"
+              className={isList ? ICON_BUTTON : 'flex h-11 w-11 items-center justify-center rounded-[14px] bg-leo-text/5 text-leo-muted transition hover:bg-leo-text/10 hover:text-leo-text active:scale-95'}
             >
-              {isMobile ? <X className="h-[18px] w-[18px]" /> : <PanelLeft className="h-[18px] w-[18px]" />}
+              {isMobile ? <X className="h-[18px] w-[18px]" /> : <PanelLeft className={isList ? 'h-4 w-4' : 'h-[18px] w-[18px]'} />}
             </button>
           </>
         )}
       </div>
 
-      <div className="shrink-0 px-3.5 py-4">
+      <div className={`shrink-0 px-3.5 ${isList ? 'py-[18px]' : 'py-4'}`}>
         <button
           onClick={onNewSession}
           title={`New chat (${newChatKeys})`}
           aria-label="New chat"
-          className={`flex h-12 items-center justify-center gap-2.5 rounded-2xl leo-gradient text-base font-bold text-white transition hover:brightness-110 active:scale-[0.98] dark:bg-white dark:bg-none! dark:text-[#1a1a1a] dark:hover:bg-[#ece8f4] dark:hover:brightness-100 ${
+          className={`leo-gradient flex items-center justify-center gap-2.5 ${isList ? 'h-11 rounded-[14px] text-[15px]' : 'h-12 rounded-2xl text-base'} font-bold text-white transition hover:brightness-110 active:scale-[0.98] dark:bg-white dark:bg-none! dark:text-[#1a1a1a] dark:hover:bg-[#ece8f4] dark:hover:brightness-100 ${
             isCollapsed ? 'mx-auto w-10 max-w-full' : 'w-full'
           }`}
         >
@@ -230,21 +244,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       <nav className={`min-h-0 flex-1 overflow-y-auto pb-3 ${isCollapsed ? 'px-2' : 'px-3.5'}`} aria-label="Main">
         <div className="space-y-0.5">
-          <NavRow icon={House} label="Home" active={isHome} collapsed={isCollapsed} onClick={() => onOpenHome(null)} />
-          <NavRow icon={Compass} label="Explore" collapsed={isCollapsed} onClick={onExplore} />
-          {/* Guests have no library: they are asked to log in */}
-          {onOpenLibrary && (
-            <NavRow
-              icon={LayoutGrid}
-              label="Library"
-              active={isLibraryOpen}
-              collapsed={isCollapsed}
-              onClick={() => (user ? onOpenLibrary() : openAuthModal('login'))}
-            />
-          )}
+          <NavRow icon={House} label="Home" active={isHome} collapsed={isCollapsed} compact={isList} onClick={() => onOpenHome(null)} />
+          <NavRow icon={Compass} label="Explore" collapsed={isCollapsed} compact={isList} onClick={onExplore} />
+          {!isList && libraryRow}
         </div>
 
-        {!isCollapsed && <div className={`${SECTION_LABEL} pb-[7px] pt-[13px]`}>Create</div>}
+        {!isCollapsed && <div className={`${SECTION_LABEL} pb-[7px] ${isList ? 'pt-[17px]' : 'pt-[13px]'}`}>Create</div>}
+        {isList ? (
+          <>
+            <div className="space-y-0.5">
+              {CREATE.map(({ mode, label, icon }) => (
+                <NavRow key={mode} icon={icon} label={label} collapsed={isCollapsed} compact onClick={() => onOpenHome(mode)} />
+              ))}
+            </div>
+            <div className={isCollapsed ? 'mt-0.5' : 'mt-[18px]'}>{libraryRow}</div>
+          </>
+        ) : (
         <div className={isCollapsed ? 'mt-3 space-y-2' : 'grid grid-cols-2 gap-2'}>
           {CREATE.map(({ mode, label, icon: Icon, color }) => (
             <button
@@ -266,6 +281,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           ))}
         </div>
+        )}
 
         {isCollapsed ? null : isLoadingList ? (
           <div className="animate-pulse" aria-busy="true" aria-label="Loading chats">
@@ -333,6 +349,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   session={session}
                   icon={chatIcon(session, chatKinds.get(session.id))}
                   isActive={activeSessionId === session.id}
+                  compact={isList}
                   onSelect={() => onSelectSession(session.id)}
                   onDelete={() => onDeleteSession(session.id)}
                   onRename={(title) => onRenameSession(session.id, title)}
@@ -346,24 +363,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </nav>
 
-      <div className={`shrink-0 pb-5 pt-2 ${isCollapsed ? 'px-2' : 'px-3.5'}`}>
+      <div className={`shrink-0 ${isList ? 'pb-[22px]' : 'pb-5'} pt-2 ${isCollapsed ? 'px-2' : 'px-3.5'}`}>
         {user && !isPro && !isCollapsed && (
-          <div className="leo-plan mb-3.5 rounded-[20px] border border-leo-line p-4">
-            <div className="text-[15px] font-semibold leading-5 text-leo-text">Free plan</div>
-            <p className="mt-1 text-[13px] leading-[19px] text-leo-muted">Free up to a limit. Upgrade to keep creating.</p>
+          <div className={`border border-leo-line p-4 ${isList ? 'mb-[15px] rounded-[18px] bg-leo-card' : 'leo-plan mb-3.5 rounded-[20px]'}`}>
+            <div className={`${isList ? 'text-base' : 'text-[15px]'} font-semibold leading-5 text-leo-text`}>Free plan</div>
+            <p className={`text-[13px] leading-[19px] ${isList ? 'mt-1.5 text-leo-dim' : 'mt-1 text-leo-muted'}`}>
+              {isList ? 'Upgrade for longer videos, bigger PDFs and more creations each day.' : 'Free up to a limit. Upgrade to keep creating.'}
+            </p>
             {/* Payments may be switched off on the backend: there is nothing to open then */}
             <button
               onClick={onUpgrade}
               disabled={!onUpgrade}
               title={onUpgrade ? undefined : 'Upgrades are not available yet'}
-              className="mt-3 h-11 w-full rounded-[14px] bg-white text-sm font-bold text-[#2a1746] transition enabled:hover:bg-[#ece8f4] enabled:active:scale-[0.98] disabled:cursor-not-allowed"
+              className={`h-11 w-full rounded-[14px] ${isList ? 'mt-3.5 bg-[#f4f1f8] text-base font-semibold text-[#17141f]' : 'mt-3 bg-white text-sm font-bold text-[#2a1746]'} transition enabled:hover:bg-[#ece8f4] enabled:active:scale-[0.98] disabled:cursor-not-allowed`}
             >
               Upgrade
             </button>
           </div>
         )}
         {user ? (
-          <ProfileMenu collapsed={isCollapsed} isPro={isPro} theme={theme} onToggleTheme={onToggleTheme} onOpenSettings={onOpenSettings} />
+          <ProfileMenu compact={isList} collapsed={isCollapsed} isPro={isPro} theme={theme} onToggleTheme={onToggleTheme} onOpenSettings={onOpenSettings} />
         ) : isAuthLoading ? (
           <div className="flex animate-pulse items-center gap-2.5 px-2">
             <div className="h-[34px] w-[34px] shrink-0 rounded-full bg-leo-text/10" />
@@ -444,11 +463,12 @@ export const AccountMenu: React.FC<{
 /** Name and photo initials at the bottom; opens settings, theme, the admin page and log out. */
 const ProfileMenu: React.FC<{
   collapsed: boolean;
+  compact: boolean;
   isPro: boolean;
   theme: 'light' | 'dark';
   onToggleTheme?: () => void;
   onOpenSettings: () => void;
-}> = ({ collapsed, isPro, theme, onToggleTheme, onOpenSettings }) => {
+}> = ({ collapsed, compact, isPro, theme, onToggleTheme, onOpenSettings }) => {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -468,7 +488,7 @@ const ProfileMenu: React.FC<{
         title={name}
         className={`flex items-center gap-2.5 rounded-xl transition-colors hover:bg-leo-text/5 ${collapsed ? 'mx-auto p-1' : 'w-full px-2 py-1.5 text-left'}`}
       >
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-leo-text/[0.13] text-[13px] font-semibold text-leo-text">{initials}</span>
+        <span className={`flex ${compact ? 'h-[34px] w-[34px] bg-[#2a2434]' : 'h-9 w-9 bg-leo-text/[0.13]'} shrink-0 items-center justify-center rounded-full text-[13px] font-semibold text-leo-text`}>{initials}</span>
         {!collapsed && (
           <span className="min-w-0">
             <span className="flex items-center gap-1.5 text-sm font-semibold leading-[18px] text-leo-text">
@@ -477,7 +497,7 @@ const ProfileMenu: React.FC<{
                 <span className="rounded bg-leo-active px-1.5 text-[10px] font-semibold text-leo-link">{user.role === 'admin' ? 'Admin' : 'Pro'}</span>
               )}
             </span>
-            <span className="block text-xs leading-4 text-leo-dim">Account &amp; settings</span>
+            <span className="block text-xs leading-4 text-leo-dim">{compact ? 'Settings' : 'Account & settings'}</span>
           </span>
         )}
       </button>
@@ -489,6 +509,7 @@ interface SessionRowProps {
   session: Session;
   icon: LucideIcon;
   isActive: boolean;
+  compact: boolean;
   onSelect: () => void;
   onDelete: () => void;
   onRename: (title: string) => void;
@@ -505,6 +526,7 @@ const SessionRow: React.FC<SessionRowProps> = ({
   session,
   icon: Icon,
   isActive,
+  compact,
   onSelect,
   onDelete,
   onRename,
@@ -558,7 +580,7 @@ const SessionRow: React.FC<SessionRowProps> = ({
         e.preventDefault();
         openMenu(e.clientX, e.clientY);
       }}
-      className={`group flex h-11 items-center justify-between px-3 rounded-xl cursor-pointer transition-colors relative text-sm ${
+      className={`group flex ${compact ? 'h-[38px]' : 'h-11'} items-center justify-between px-3 rounded-xl cursor-pointer transition-colors relative text-sm ${
         isActive || menuAt ? 'bg-leo-active text-leo-text' : 'text-leo-muted hover:bg-leo-text/5 hover:text-leo-text'
       }`}
     >

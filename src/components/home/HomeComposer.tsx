@@ -12,6 +12,7 @@ export const MODES: { value: ComposerMode; label: string; icon: typeof Video }[]
   { value: 'pdf', label: 'PDF', icon: FileText },
 ];
 
+// The message box is dark in both themes, so `dark:` can't tell them apart: `html.dark` is the page's theme
 const SendButton: React.FC<{ onClick: () => void; disabled: boolean }> = ({ onClick, disabled }) => (
   <button
     type="button"
@@ -19,7 +20,7 @@ const SendButton: React.FC<{ onClick: () => void; disabled: boolean }> = ({ onCl
     disabled={disabled}
     title="Send"
     aria-label="Send"
-    className="leo-gradient flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] text-white transition enabled:hover:scale-105 enabled:hover:brightness-110 enabled:active:scale-95 disabled:cursor-not-allowed max-md:order-7 max-md:ml-auto max-md:mt-1.5 max-md:h-12 max-md:w-12 max-md:rounded-2xl max-md:bg-white max-md:bg-none! max-md:text-[#17141f] max-md:shadow-[0_8px_24px_rgba(124,58,237,0.45)]"
+    className="leo-gradient flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] text-white transition enabled:hover:scale-105 enabled:hover:brightness-110 enabled:active:scale-95 disabled:cursor-not-allowed [html.dark_&]:bg-white [html.dark_&]:bg-none! [html.dark_&]:text-[#17141f] max-md:order-7 max-md:ml-auto max-md:mt-1.5 max-md:h-12 max-md:w-12 max-md:rounded-2xl max-md:bg-white max-md:bg-none! max-md:text-[#17141f] max-md:shadow-[0_8px_24px_rgba(124,58,237,0.45)]"
   >
     <ArrowUp className="h-5 w-5" />
   </button>
@@ -180,7 +181,7 @@ export const BottomPromptBar: React.FC<BottomPromptBarProps> = ({ mode, onMode, 
     <div className="leo-rise pointer-events-auto mx-auto max-w-[720px]">
       {note}
       <div className="flex items-center gap-2.5 rounded-[22px] border border-leo-line bg-leo-card py-[9px] pl-[18px] pr-2 shadow-[0_18px_50px_-8px_rgba(0,0,0,0.65)] transition-colors focus-within:border-[#a35ce4]/70">
-        <Sparkle className="h-4 w-4 shrink-0 text-[#ec4880]" />
+        <Sparkle className="h-4 w-4 shrink-0 text-[#ec4880] dark:fill-current dark:text-leo-text" />
         <textarea
           rows={1}
           value={text}
