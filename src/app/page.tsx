@@ -2,6 +2,8 @@
 import React, { useState, useEffect, useCallback, useRef, useEffectEvent } from 'react';
 import { Sidebar } from '@/components/Sidebar';
 import { HeaderBar } from '@/components/HeaderBar';
+import { HeaderSearch } from '@/components/HeaderSearch';
+import type { ComposerMode, HomeRequest, Preset } from '@/components/home/homeContent';
 import { ChatWorkspace } from '@/components/ChatWorkspace';
 import { CommandPalette } from '@/components/CommandPalette';
 import { SettingsModal } from '@/components/SettingsModal';
@@ -192,6 +194,8 @@ function LeogixApp() {
   const closeNewProject = useCallback(() => setIsNewProjectOpen(false), []);
   // Library: everything Leo has created (shown instead of the chat)
   const [isLibraryOpen, setIsLibraryOpen] = useState(false);
+  // What the sidebar or the search box asked the home screen to show
+  const [homeRequest, setHomeRequest] = useState<HomeRequest | null>(null);
   // Only one video plays at a time; the layout stays above the on-screen keyboard on tablets
   useSinglePlayingMedia();
   useKeyboardAwareHeight();
@@ -737,10 +741,22 @@ function LeogixApp() {
     resetToNewChat();
     setActiveProjectId(null);
     setIsLibraryOpen(false);
+    setHomeRequest(null);
+  };
+
+  // Home, optionally with the message box set to a mode or filled with an idea, or at "Trending"
+  const openHome = (request: { mode?: ComposerMode | null; explore?: boolean; preset?: Preset } = {}) => {
+    const mode = request.preset?.mode ?? request.mode ?? null;
+    closeMobileSidebar();
+    // Pictures and videos are made for an account
+    if (!user && (mode === 'image' || mode === 'video')) return openAuthModal('login');
+    handleNewSession();
+    setHomeRequest({ ...request, mode, id: Date.now() });
   };
 
   const handleOpenLibrary = () => {
     resetToNewChat();
+    setHomeRequest(null);
     setActiveProjectId(null);
     setIsLibraryOpen(true);
   };
@@ -748,6 +764,7 @@ function LeogixApp() {
   // Opens a project's page (instructions, files, chats); typing there starts a chat in it
   const handleSelectProject = (id: string) => {
     resetToNewChat();
+    setHomeRequest(null);
     setActiveProjectId(id);
     setIsLibraryOpen(false);
   };
@@ -856,6 +873,7 @@ function LeogixApp() {
   };
 
   const handleSelectSession = (id: string) => {
+    setHomeRequest(null);
     setIsLibraryOpen(false);
     if (id === activeSessionId && !isLoadError(chatMessages)) return;
     stopStreaming();
@@ -960,6 +978,8 @@ function LeogixApp() {
   }, [userId]);
   const activeChatTitle = sessions.find((s) => s.id === activeSessionId)?.title;
 
+  const isHome = !isLibraryOpen && !activeSessionId && !activeProject && !chatMessages.length && !isConversationLoading;
+
   // Code or documents in this chat that the canvas can open
   const hasCanvasItems = chatMessages.some((m) => m.artifacts?.length);
 
@@ -967,16 +987,12 @@ function LeogixApp() {
   useEffect(() => stopStreaming, [stopStreaming]);
 
   return (
-    <div className="flex h-[var(--app-height,100dvh)] w-full bg-white dark:bg-[#18181b] text-zinc-900 dark:text-zinc-100 overflow-hidden font-sans transition-colors duration-200">
+    <div className="flex h-[var(--app-height,100dvh)] w-full bg-leo-bg text-leo-text overflow-hidden font-sans transition-colors duration-200">
       {/* 1. Collapsible Minimal Sidebar with User Auth */}
       <Sidebar
-        currentMode={currentMode}
-        onSelectMode={(mode) => {
-          setCurrentMode(mode);
-          if (mode === 'code') {
-            setIsArtifactPanelOpen(true);
-          }
-        }}
+        isHome={isHome}
+        onOpenHome={(mode) => openHome({ mode })}
+        onExplore={() => openHome({ explore: true })}
         sessions={sessions}
         isLoadingSessions={isSessionsLoading}
         activeSessionId={activeSessionId}
@@ -984,10 +1000,7 @@ function LeogixApp() {
           handleSelectSession(id);
           closeMobileSidebar();
         }}
-        onNewSession={() => {
-          handleNewSession();
-          closeMobileSidebar();
-        }}
+        onNewSession={() => openHome()}
         onDeleteSession={handleDeleteSession}
         onRenameSession={handleRenameSession}
         onTogglePin={handleTogglePin}
@@ -1000,7 +1013,6 @@ function LeogixApp() {
           closeMobileSidebar();
           setIsSettingsOpen(true);
         }}
-        onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
         theme={theme}
         onToggleTheme={toggleTheme}
         projects={projects}
@@ -1029,7 +1041,7 @@ function LeogixApp() {
       />
 
       {/* Main Center Stage */}
-      <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-white dark:bg-[#18181b]">
+      <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-leo-bg">
         {/* 2. Header Bar */}
         <HeaderBar
           currentMode={currentMode}
@@ -1047,6 +1059,15 @@ function LeogixApp() {
             isMobile ? setIsMobileSidebarOpen(true) : setIsSidebarCollapsed(!isSidebarCollapsed)
           }
           onNewSession={handleNewSession}
+          isHome={isHome}
+          search={
+            <HeaderSearch
+              sessions={sessions}
+              activeSessionId={activeSessionId}
+              onOpenChat={handleSelectSession}
+              onPreset={(preset) => openHome({ preset })}
+            />
+          }
         />
 
         {/* 3. Center Workspace */}
@@ -1086,6 +1107,7 @@ function LeogixApp() {
                 />
               ) : undefined
             }
+            homeRequest={homeRequest}
             inputPlaceholder={activeProject && !activeSessionId ? `New chat in ${activeProject.name}…` : undefined}
           />
           )}

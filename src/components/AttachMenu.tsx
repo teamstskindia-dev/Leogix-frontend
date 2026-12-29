@@ -27,13 +27,15 @@ interface AttachMenuProps {
   onCreateVideo?: () => void;
   // "Create GIF": the next message becomes a looping GIF
   onCreateGif?: () => void;
+  // The menu opens below the button (above it by default)
+  opensDown?: boolean;
 }
 
 /**
  * The "+" button next to the input, like ChatGPT: files, photos, documents, or the camera on
  * phones. Guests see the same menu with a prompt to log in.
  */
-export const AttachMenu: React.FC<AttachMenuProps> = ({ canAttach, attachedCount, onPick, onLogin, onCreateImage, onCreateVideo, onCreateGif }) => {
+export const AttachMenu: React.FC<AttachMenuProps> = ({ canAttach, attachedCount, onPick, onLogin, onCreateImage, onCreateVideo, onCreateGif, opensDown = false }) => {
   const [open, setOpen] = useState(false);
   // "Take a photo" only makes sense on phones and tablets
   const isTouch = useSyncExternalStore(subscribe, isTouchDevice, () => false);
@@ -100,7 +102,7 @@ export const AttachMenu: React.FC<AttachMenuProps> = ({ canAttach, attachedCount
         <div
           role="menu"
           aria-label="Add to message"
-          className="absolute bottom-full left-0 mb-3 w-72 z-30 rounded-2xl border border-gray-200 dark:border-zinc-700/80 bg-white dark:bg-[#202024] p-1.5 shadow-xl shadow-gray-300/40 dark:shadow-black/40 animate-in fade-in slide-in-from-bottom-1 duration-150"
+          className={`absolute ${opensDown ? 'top-full -right-24 sm:right-0 mt-3' : 'bottom-full left-0 mb-3'} w-72 z-30 rounded-2xl border border-gray-200 dark:border-zinc-700/80 bg-white dark:bg-[#202024] p-1.5 shadow-xl shadow-gray-300/40 dark:shadow-black/40 animate-in fade-in slide-in-from-bottom-1 duration-150`}
         >
           {!canAttach && (
             <button

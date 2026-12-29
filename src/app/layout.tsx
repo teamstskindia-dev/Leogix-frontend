@@ -1,11 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist_Mono, Urbanist } from "next/font/google";
 import "./globals.css";
 import { headers } from "next/headers";
 import { AuthProvider } from "@/context/AuthContext";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const urbanist = Urbanist({
+  variable: "--font-urbanist",
   subsets: ["latin"],
 });
 
@@ -44,7 +44,7 @@ export default async function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${urbanist.variable} ${geistMono.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <head>
@@ -54,7 +54,8 @@ export default async function RootLayout({
             __html: `
               try {
                 const stored = localStorage.getItem('theme');
-                const dark = stored === 'dark' || (!stored && window.matchMedia('(prefers-color-scheme: dark)').matches);
+                // Dark is Ask Leo's look; light only for someone who chose it
+                const dark = stored !== 'light';
                 if (dark) {
                   document.documentElement.classList.add('dark');
                 } else {
@@ -65,7 +66,7 @@ export default async function RootLayout({
           }}
         />
       </head>
-      <body className="h-full w-full bg-white dark:bg-[#18181b] text-zinc-900 dark:text-zinc-100 overflow-hidden transition-colors duration-150">
+      <body className="h-full w-full bg-leo-bg text-leo-text overflow-hidden transition-colors duration-150">
         {/* Here rather than in a page, so moving between pages (chat ⇄ admin) keeps the session */}
         <AuthProvider>{children}</AuthProvider>
       </body>

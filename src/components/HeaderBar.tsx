@@ -1,18 +1,19 @@
 'use client';
 
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Columns,
   SlidersHorizontal,
   Sun,
   Moon,
-  PanelLeftClose,
   PanelLeft,
   Plus,
+  Bell,
 } from 'lucide-react';
 import { AppMode } from '@/types';
 import { useAuth } from '@/context/AuthContext';
 import { useShortcut } from '@/hooks/useShortcut';
+import { useDismiss } from './home/ChipMenu';
 
 interface HeaderBarProps {
   currentMode?: AppMode;
@@ -27,6 +28,9 @@ interface HeaderBarProps {
   onToggleSidebar?: () => void;
   onNewSession?: () => void;
   chatTitle?: string;
+  // The home screen shows only the search box and notifications
+  isHome?: boolean;
+  search?: React.ReactNode;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
@@ -41,26 +45,25 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onToggleSidebar,
   onNewSession,
   chatTitle,
+  isHome = false,
+  search,
 }) => {
   const { user, isLoading: isAuthLoading, openAuthModal } = useAuth();
   const newChatKeys = useShortcut('Shift', 'O');
   const sidebarKeys = useShortcut('B');
 
   return (
-    <header className="h-14 bg-white/90 dark:bg-[#18181b]/90 backdrop-blur-md border-b border-gray-200/80 dark:border-zinc-800/80 px-3.5 sm:px-5 flex items-center justify-between select-none z-20 shrink-0 transition-colors">
+    <header className={`relative bg-leo-bg ${isHome ? 'h-14 md:h-[81px] px-3.5 sm:px-6 md:px-10' : 'h-14 border-b border-leo-line px-3.5 sm:px-5'} flex items-center justify-between select-none z-20 shrink-0 transition-colors`}>
       {/* Left: Sidebar toggle, new chat, product name */}
       <div className="flex items-center gap-1 sm:gap-2.5 min-w-0">
-        {onToggleSidebar && (
+        {/* The open sidebar has its own collapse button */}
+        {onToggleSidebar && isSidebarCollapsed && (
           <button
             onClick={onToggleSidebar}
-            title={`${isSidebarCollapsed ? 'Open' : 'Collapse'} sidebar (${sidebarKeys})`}
+            title={`Open sidebar (${sidebarKeys})`}
             className="p-2 rounded-lg text-gray-500 hover:text-gray-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800/70 transition-colors"
           >
-            {isSidebarCollapsed ? (
-              <PanelLeft className="w-4 h-4" />
-            ) : (
-              <PanelLeftClose className="w-4 h-4" />
-            )}
+            <PanelLeft className="w-4 h-4" />
           </button>
         )}
 
@@ -75,7 +78,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </button>
         )}
 
-        {/* Product name; the AI models behind it are never shown */}
+        {!isHome && (
+        /* Product name; the AI models behind it are never shown */
         <div className="flex items-center gap-2 ml-1 min-w-0">
           {isSidebarCollapsed && (
             <div className="w-6 h-6 rounded-md flex items-center justify-center shrink-0">
@@ -93,10 +97,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </>
           )}
         </div>
+        )}
       </div>
 
       {/* Right: Actions, Theme Toggle, Artifacts Toggle */}
-      <div className="flex items-center gap-0.5 sm:gap-2 shrink-0">
+      <div className="flex items-center gap-0.5 sm:gap-2 md:gap-3 shrink-0">
+        {search}
+        <Notifications />
         {/* Artifacts Canvas Toggle */}
         {(currentMode === 'chat' || currentMode === 'code') && (
           <button
@@ -118,7 +125,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         )}
 
         {/* Clean Theme Toggle Button (Light / Dark) */}
-        {onToggleTheme && (
+        {!isHome && onToggleTheme && (
           <button
             onClick={onToggleTheme}
             title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
@@ -133,6 +140,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         )}
 
         {/* Settings Button */}
+        {!isHome && (
         <button
           onClick={onOpenSettings}
           title="Settings"
@@ -140,6 +148,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         >
           <SlidersHorizontal className="w-4 h-4" />
         </button>
+        )}
 
         {/* Guest: ChatGPT-style Log in / Sign up buttons */}
         {!isAuthLoading && !user && (
@@ -160,5 +169,31 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         )}
       </div>
     </header>
+  );
+};
+
+/** The bell. There are no notifications to load yet (no backend for them), and it says so. */
+const Notifications: React.FC = () => {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useDismiss(ref, open, () => setOpen(false));
+  return (
+    <div ref={ref} className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        title="Notifications"
+        aria-label="Notifications"
+        aria-expanded={open}
+        className="flex h-9 w-9 items-center justify-center rounded-[14px] text-leo-text transition-colors hover:border-leo-dim hover:bg-leo-text/5 md:h-[42px] md:w-[42px] md:border md:border-leo-line md:bg-leo-card"
+      >
+        <Bell className="h-[18px] w-[18px]" />
+      </button>
+      {open && (
+        <div className="leo-pop absolute right-0 top-full z-40 mt-2 w-60 rounded-2xl border border-leo-line bg-leo-card p-4 text-sm text-leo-muted shadow-2xl shadow-black/40">
+          Notifications aren&apos;t available yet.
+        </div>
+      )}
+    </div>
   );
 };

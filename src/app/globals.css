@@ -7,6 +7,44 @@
   --color-brand-primary-hover: #EA580C;
 }
 
+/* Ask Leo palette: bg-leo-card, text-leo-muted, border-leo-line... follow the light / dark theme */
+@theme inline {
+  --font-sans: var(--font-urbanist), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --color-leo-bg: var(--leo-bg);
+  --color-leo-side: var(--leo-side);
+  --color-leo-card: var(--leo-card);
+  --color-leo-line: var(--leo-line);
+  --color-leo-text: var(--leo-text);
+  --color-leo-muted: var(--leo-muted);
+  --color-leo-dim: var(--leo-dim);
+  --color-leo-active: var(--leo-active);
+  --color-leo-link: var(--leo-link);
+}
+
+:root {
+  --leo-bg: #fbfafd;
+  --leo-side: #f5f3f9;
+  --leo-card: #ffffff;
+  --leo-line: #e4e0ec;
+  --leo-text: #17141f;
+  --leo-muted: #5a5568;
+  --leo-dim: #746f82;
+  --leo-active: #e9e0fb;
+  --leo-link: #6d3fc4;
+}
+
+.dark {
+  --leo-bg: #0a0a0f;
+  --leo-side: #0e0c13;
+  --leo-card: #15131c;
+  --leo-line: #27252d;
+  --leo-text: #f4f1f8;
+  --leo-muted: #aaa6b6;
+  --leo-dim: #8a8696;
+  --leo-active: #261939;
+  --leo-link: #d9c6ff;
+}
+
 :root {
   --brand-primary: #F97316;
   --brand-primary-hover: #EA580C;
@@ -21,7 +59,7 @@ html {
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  font-family: var(--font-urbanist), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
   font-size: 16px;
   line-height: 1.6;
   overflow-x: hidden;
@@ -140,4 +178,28 @@ pre, code {
 @media (prefers-reduced-motion: reduce) {
   .typing-dot { animation: none; opacity: 0.6; }
   .search-shimmer { animation: none; background: none; -webkit-text-fill-color: #71717a; color: #71717a; }
+}
+
+/* ---------- Home screen ---------- */
+/* Pink to purple to blue: New button, send button, selected filter */
+.leo-gradient { background-image: linear-gradient(105deg, #ec4880 0%, #9a4dcf 52%, #4a6cf5 100%); }
+.leo-gradient-warm { background-image: linear-gradient(105deg, #ec5f86 0%, #a35ce4 100%); }
+.leo-hero {
+  background:
+    linear-gradient(180deg, rgba(10, 10, 15, 0.12) 0%, rgba(10, 10, 15, 0) 45%, rgba(10, 10, 15, 0) 52%, rgba(10, 10, 15, 0.52) 100%),
+    linear-gradient(100deg, #dc5a6c 0%, #c4477e 27%, #a349a8 47%, #8a4dca 62%, #6460d2 82%, #546ddb 100%);
+}
+.leo-rise { animation: leo-rise 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.leo-pop { animation: leo-rise 0.16s ease-out both; }
+@keyframes leo-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+.leo-waves { animation: leo-waves 16s ease-in-out infinite alternate; }
+@keyframes leo-waves {
+  from { transform: translateX(0); }
+  to { transform: translateX(-3%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .leo-rise, .leo-pop, .leo-waves { animation: none; }
 }

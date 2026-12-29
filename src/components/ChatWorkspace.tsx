@@ -26,10 +26,17 @@ import {
   Film,
   ThumbsUp,
   ThumbsDown,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { AttachMenu } from './AttachMenu';
+import { ChipMenu, OptionList } from './home/ChipMenu';
+import { BottomPromptBar, FileSlot, HomeComposer } from './home/HomeComposer';
+import { HomeView } from './home/HomeView';
+import type { ComposerMode, HomeRequest, Preset } from './home/homeContent';
 import { Attachment, ChatMessage, CodeArtifact } from '@/types';
 import {
+  DOCUMENT_ACCEPT,
+  IMAGE_ACCEPT,
   MAX_ATTACHMENTS,
   MAX_FILE_BYTES,
   attachmentDownloadUrl,
@@ -345,7 +352,7 @@ const MessageAttachments: React.FC<{ attachments: Attachment[] }> = ({ attachmen
 // ---------- "Create image" choices ----------
 
 type ImageStyleChoice = '' | 'photo' | 'illustration' | 'text' | 'logo';
-type ImageShapeChoice = '' | '1:1' | '16:9' | '9:16';
+type ImageShapeChoice = '' | '1:1' | '16:9' | '9:16' | '3:4';
 export interface ImageOptions {
   style?: Exclude<ImageStyleChoice, ''>;
   aspectRatio?: Exclude<ImageShapeChoice, ''>;
@@ -363,6 +370,7 @@ const IMAGE_SHAPE_CHOICES: { value: ImageShapeChoice; label: string }[] = [
   { value: '1:1', label: 'Square' },
   { value: '16:9', label: 'Wide' },
   { value: '9:16', label: 'Tall' },
+  { value: '3:4', label: 'Portrait' },
 ];
 const IMAGE_IDEAS = [
   'A cozy chai stall in the monsoon rain, watercolour',
@@ -422,6 +430,10 @@ const VIDEO_IDEAS = [
   'Drone shot over a Kerala backwater at sunrise',
   'A cute robot waving hello, 3D cartoon',
 ];
+
+// The home screen opens on Video for signed-in users, as designed (guests, who can't make videos,
+// start on Chat). Change it here to open on another mode
+const HOME_DEFAULT_MODE: ComposerMode = 'video';
 
 /** "1:05": how long the clip has been in the making. */
 function useElapsed(startedAt?: number) {
@@ -608,6 +620,8 @@ interface ChatWorkspaceProps {
   emptyState?: React.ReactNode;
   // Placeholder of the message box, e.g. "New chat in Bharat Times"
   inputPlaceholder?: string;
+  // What the sidebar or the search box asked the home screen to show
+  homeRequest?: HomeRequest | null;
 }
 
 export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
@@ -631,6 +645,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   onLoadEarlier,
   emptyState,
   inputPlaceholder,
+  homeRequest,
 }) => {
   const [inputText, setInputText] = useState('');
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
@@ -658,14 +673,19 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
   const [attachError, setAttachError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
-  // "Create image" chosen in the + menu: the next message becomes a picture
-  const [imageMode, setImageMode] = useState(false);
+  // The home screen: no chat, project or library open
+  const isHome = !hasMessages && !isConversationLoading && !emptyState;
+  // What the next message makes: picked in the + menu or on the home screen (null: the default)
+  const [pickedMode, setPickedMode] = useState<ComposerMode | null>(null);
+  const composerMode = pickedMode ?? (isHome && canAttach ? HOME_DEFAULT_MODE : 'chat');
+  const imageMode = composerMode === 'image';
+  const videoMode = composerMode === 'video';
   // Style / shape for that picture ('' = Auto: Leo decides from the description)
   const [imageStyle, setImageStyle] = useState<ImageStyleChoice>('');
   const [imageShape, setImageShape] = useState<ImageShapeChoice>('');
-  // "Create video" chosen in the + menu: the next message becomes a short clip
-  const [videoMode, setVideoMode] = useState(false);
-  const [videoShape, setVideoShape] = useState<VideoShapeChoice>('');
+  // null: not picked yet (wide on the home screen, Auto in a chat)
+  const [pickedVideoShape, setVideoShape] = useState<VideoShapeChoice | null>(null);
+  const videoShape = pickedVideoShape ?? (isHome ? '16:9' : '');
   const [videoStyle, setVideoStyle] = useState<VideoStyleChoice>('');
   const [videoCamera, setVideoCamera] = useState<VideoCameraChoice>('');
   // Sound unless the user picks Silent: with 'mute' as the default every clip from this panel was silent
@@ -673,6 +693,31 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   // "Create GIF" is the same panel with the GIF format
   const [videoFormat, setVideoFormat] = useState<VideoFormat>('video');
   const gifMode = videoMode && videoFormat === 'gif';
+
+  // Entering or leaving the home screen starts from the default mode: a mode picked there never
+  // carries over into a chat that is opened next
+  const [wasHome, setWasHome] = useState(isHome);
+  if (wasHome !== isHome) {
+    setWasHome(isHome);
+    setPickedMode(null);
+    setVideoFormat('video');
+    setVideoShape(null);
+    setImageShape('');
+  }
+  const fillPreset = (preset: Preset) => {
+    setPickedMode(preset.mode);
+    setInputText(preset.prompt);
+    setVideoFormat('video');
+    setVideoShape(preset.videoShape ?? null);
+    setImageShape(preset.imageShape ?? '');
+  };
+  const [seenRequestId, setSeenRequestId] = useState<number | null>(null);
+  if (homeRequest && isHome && homeRequest.id !== seenRequestId) {
+    setSeenRequestId(homeRequest.id);
+    if (homeRequest.preset) fillPreset(homeRequest.preset);
+    else setPickedMode(homeRequest.mode);
+  }
+
   const readyFiles = pendingFiles.filter((f) => f.status === 'ready' && f.attachment);
   const isUploading = pendingFiles.some((f) => f.status === 'uploading');
   // A failed file blocks sending, so the message never goes out silently without it
@@ -844,13 +889,60 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
     if (messages.length === 0 && window.matchMedia?.('(pointer: fine)').matches) textareaRef.current?.focus();
   }, [messages.length]);
 
+  // ---------- Home screen ----------
+  const trendingRef = useRef<HTMLElement>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const documentInputRef = useRef<HTMLInputElement>(null);
+  const [isHomeComposerVisible, setIsHomeComposerVisible] = useState(true);
+  // A short note under the hero's message box, e.g. that something isn't available yet
+  const [homeNotice, setHomeNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!homeNotice) return;
+    const timer = setTimeout(() => setHomeNotice(null), 5000);
+    return () => clearTimeout(timer);
+  }, [homeNotice]);
+  useEffect(() => {
+    if (isHome) scrollerRef.current?.scrollTo({ top: 0 });
+  }, [isHome]);
+  const requestId = homeRequest?.id;
+  const requestExplore = !!homeRequest?.explore;
+  useEffect(() => {
+    if (!requestId || !isHome) return;
+    if (requestExplore) {
+      trendingRef.current?.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    scrollerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    if (window.matchMedia?.('(pointer: fine)').matches) textareaRef.current?.focus({ preventScroll: true });
+  }, [requestId, requestExplore, isHome]);
+
+  // Pictures and videos are made for an account: guests are asked to log in (as in the + menu)
+  const pickMode = (mode: ComposerMode) => {
+    if ((mode === 'image' || mode === 'video') && !canAttach) return onLogin?.();
+    setPickedMode(mode);
+  };
+  const pickFile = (kind: 'photo' | 'document') => {
+    if (!canAttach) return onLogin?.();
+    (kind === 'photo' ? photoInputRef : documentInputRef).current?.click();
+  };
+  const applyPreset = (preset: Preset) => {
+    if (!canAttach && (preset.mode === 'image' || preset.mode === 'video' || preset.pick)) return onLogin?.();
+    fillPreset(preset);
+    scrollerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    textareaRef.current?.focus({ preventScroll: true });
+    if (preset.pick) pickFile(preset.pick);
+  };
+
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!canSend) return;
     setEnhance(null);
     // Sent while still recording: drop the recording instead of adding it to the next message
     if (voice.isListening) voice.cancel();
-    onSendMessage(inputText, {
+    // PDF mode: Leo writes a PDF when the message asks for one, so the message says it. A question
+    // about an attached file is sent as it is
+    const asksForPdf = composerMode === 'pdf' && !readyFiles.length && !/\bpdf\b/i.test(inputText);
+    onSendMessage(asksForPdf ? `Create a PDF: ${inputText.trim()}` : inputText, {
       attachments: readyFiles.map((f) => f.attachment!),
       ...(imageMode
         ? {
@@ -871,8 +963,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
           }
         : {}),
     });
-    setImageMode(false);
-    setVideoMode(false);
+    setPickedMode(null);
     setInputText('');
     pendingFiles.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
     setPendingFiles([]);
@@ -954,11 +1045,392 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
     },
   ];
 
+  // ---------- Pieces shared by the chat's message box and the home screen's ----------
+  // Enhance prompt: compare "Your prompt" with the improved one, then choose
+  const enhancePanel = enhance && (
+              <div className="mb-2 rounded-2xl border border-gray-200 dark:border-zinc-700/80 bg-white dark:bg-[#202024] shadow-md shadow-gray-200/50 dark:shadow-black/20 animate-in fade-in slide-in-from-bottom-1 duration-150">
+                <div className="flex items-center justify-between gap-2 px-2 pt-2">
+                  <div className="flex gap-1" role="tablist" aria-label="Prompt versions">
+                    {(['original', 'enhanced'] as const).map((tab) => (
+                      <button
+                        key={tab}
+                        role="tab"
+                        aria-selected={enhance.tab === tab}
+                        disabled={tab === 'enhanced' && enhance.status !== 'ready'}
+                        onClick={() => setEnhance({ ...enhance, tab })}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors disabled:opacity-60 ${
+                          enhance.tab === tab
+                            ? 'bg-orange-500/10 text-orange-700 dark:text-orange-300'
+                            : 'text-gray-600 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-800'
+                        }`}
+                      >
+                        {tab === 'enhanced' && <Sparkles className="w-3.5 h-3.5" />}
+                        {tab === 'original' ? 'Your prompt' : 'Enhanced'}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    onClick={() => setEnhance(null)}
+                    title="Close"
+                    aria-label="Close"
+                    className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:text-zinc-500 dark:hover:text-zinc-200 hover:bg-gray-100 dark:hover:bg-zinc-800"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="px-4 py-3 max-h-48 overflow-y-auto text-sm leading-6 text-gray-800 dark:text-zinc-200 whitespace-pre-wrap" role="tabpanel">
+                  {enhance.tab === 'enhanced' && enhance.status === 'loading' ? (
+                    <span className="flex items-center gap-2 text-gray-500 dark:text-zinc-400">
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Improving your prompt…
+                    </span>
+                  ) : enhance.tab === 'enhanced' ? (
+                    enhance.enhanced
+                  ) : (
+                    enhance.original
+                  )}
+                </div>
+
+                {enhance.status === 'error' && (
+                  <p className="px-4 pb-2 text-xs text-rose-600 dark:text-rose-400">{enhance.error}</p>
+                )}
+
+                <div className="flex justify-end gap-2 px-3 pb-3">
+                  <button
+                    onClick={() => setEnhance(null)}
+                    className="px-3 py-1.5 rounded-full text-xs font-medium text-gray-700 dark:text-zinc-300 border border-gray-200 dark:border-zinc-700 hover:bg-gray-100 dark:hover:bg-zinc-800"
+                  >
+                    Keep mine
+                  </button>
+                  <button
+                    onClick={applyEnhanced}
+                    disabled={enhance.status !== 'ready'}
+                    className="px-3 py-1.5 rounded-full text-xs font-semibold bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 hover:opacity-90 disabled:opacity-40"
+                  >
+                    Use enhanced
+                  </button>
+                </div>
+              </div>
+            );
+  // Attached files, waiting to be sent
+  const fileTray = (files: PendingFile[], className: string) =>
+    files.length > 0 && (
+              <div className={`flex gap-2 overflow-x-auto ${className}`} aria-label="Attached files">
+                {files.map((f) => (
+                  <div
+                    key={f.localId}
+                    title={f.error ? `${f.name}: ${f.error}` : f.name}
+                    className={`relative shrink-0 flex items-center gap-2 rounded-xl border ${
+                      f.status === 'error' ? 'border-rose-300 dark:border-rose-500/50' : 'border-gray-200 dark:border-zinc-700'
+                    } bg-gray-50 dark:bg-zinc-800/70 ${f.isImage ? 'p-0' : 'pl-2 pr-7 py-1.5 max-w-52'}`}
+                  >
+                    {f.isImage && f.previewUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={f.previewUrl} alt={f.name} className="w-14 h-14 rounded-xl object-cover" />
+                    ) : (
+                      <>
+                        <span className="w-8 h-8 rounded-lg bg-orange-500/10 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
+                          {f.status === 'error' ? <AlertCircle className="w-4 h-4 text-rose-500" /> : <FileText className="w-4 h-4" />}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate text-xs font-medium text-gray-900 dark:text-zinc-100">{f.name}</span>
+                          <span className={`block truncate text-[11px] ${f.status === 'error' ? 'text-rose-600 dark:text-rose-400' : 'text-gray-500 dark:text-zinc-400'}`}>
+                            {f.status === 'uploading' ? 'Uploading…' : f.status === 'error' ? f.error : formatBytes(f.size)}
+                          </span>
+                        </span>
+                      </>
+                    )}
+                    {f.isImage && f.status !== 'ready' && (
+                      <span className="absolute inset-0 rounded-xl bg-black/40 flex items-center justify-center">
+                        {f.status === 'uploading' ? <Loader2 className="w-4 h-4 text-white animate-spin" /> : <AlertCircle className="w-4 h-4 text-white" />}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => removePending(f.localId)}
+                      title="Remove"
+                      aria-label={`Remove ${f.name}`}
+                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-zinc-900/80 text-white flex items-center justify-center hover:bg-zinc-900"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            );
+  const attachMenu = (opensDown: boolean) => (
+    <AttachMenu
+      opensDown={opensDown}
+      canAttach={canAttach}
+      attachedCount={pendingFiles.length}
+      onPick={addFiles}
+      onLogin={onLogin}
+      onCreateImage={() => {
+        setPickedMode('image');
+        textareaRef.current?.focus();
+      }}
+      onCreateVideo={() => {
+        setVideoFormat('video');
+        setPickedMode('video');
+        textareaRef.current?.focus();
+      }}
+      onCreateGif={() => {
+        setVideoFormat('gif');
+        setPickedMode('video');
+        textareaRef.current?.focus();
+      }}
+    />
+  );
+  const writingTools = (
+    <>
+                {/* Enhance prompt (once something is typed) */}
+                {inputText.trim().length >= 3 && (
+                  <button
+                    type="button"
+                    onClick={enhancePrompt}
+                    disabled={!canEnhance}
+                    title="Enhance prompt"
+                    aria-label="Enhance prompt"
+                    className="w-9 h-9 rounded-full flex items-center justify-center text-orange-600 dark:text-orange-400 hover:bg-orange-500/10 transition-all active:scale-95 disabled:opacity-50 animate-in fade-in duration-150"
+                  >
+                    {enhance?.status === 'loading' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                  </button>
+                )}
+
+                {/* Voice typing: tap to record, tap again to stop; the clip is transcribed on the server */}
+                {voice.isSupported && (
+                  <button
+                    type="button"
+                    onClick={toggleVoice}
+                    disabled={voice.isTranscribing}
+                    title={voice.isListening ? 'Stop and transcribe' : voice.isTranscribing ? 'Transcribing…' : 'Voice typing'}
+                    aria-label={voice.isListening ? 'Stop and transcribe' : voice.isTranscribing ? 'Transcribing' : 'Voice typing'}
+                    aria-pressed={voice.isListening}
+                    className={`h-9 rounded-full flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
+                      voice.isListening
+                        ? 'px-3 bg-rose-500 text-white shadow-xs'
+                        : voice.isTranscribing
+                          ? 'px-3 bg-gray-100 dark:bg-zinc-800 text-gray-600 dark:text-zinc-300'
+                          : 'w-9 text-gray-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800'
+                    }`}
+                  >
+                    {voice.isListening && <span className="w-2 h-2 rounded-full bg-white animate-pulse" />}
+                    {voice.isTranscribing ? <Loader2 className="w-4 h-4 animate-spin" /> : voice.isListening ? <Square className="w-3 h-3 fill-current" /> : <Mic className="w-4 h-4" />}
+                    {voice.isListening && (
+                      <span className="text-xs font-medium tabular-nums">
+                        <span className="hidden sm:inline">Listening </span>0:{String(voice.seconds).padStart(2, '0')}
+                      </span>
+                    )}
+                    {voice.isTranscribing && <span className="hidden sm:inline text-xs font-medium">Writing…</span>}
+                  </button>
+                )}
+    </>
+  );
+  // Under the message box: an attach or voice error, or the messages left when running low
+  const messagesLeft = usage?.daily.remaining;
+  const footer: { text: string; isError: boolean; action?: { label: string; run: () => void } } | null = attachError
+    ? { text: attachError, isError: true, action: { label: 'Dismiss', run: () => setAttachError(null) } }
+    : voice.error
+      ? { text: voice.error, isError: true, action: { label: 'Dismiss', run: voice.clearError } }
+      : messagesLeft !== null && messagesLeft !== undefined && messagesLeft <= 3
+        ? {
+            text:
+              messagesLeft === 0
+                ? "You've reached today's message limit."
+                : `${messagesLeft} message${messagesLeft === 1 ? '' : 's'} left today.`,
+            isError: false,
+            action:
+              usage?.tier === 'guest' && onLogin
+                ? { label: 'Log in for more', run: onLogin }
+                : usage?.tier === 'free' && onUpgrade
+                  ? { label: 'Upgrade for more', run: onUpgrade }
+                  : undefined,
+          }
+        : null;
+
+  // ---------- Home screen: the hero's message box ----------
+  const ideaPill =
+    'inline-flex items-center gap-1.5 rounded-full border border-leo-line px-3 py-1.5 text-left text-xs text-leo-muted transition-colors hover:border-[#a35ce4] hover:text-leo-text';
+  const ideas = (list: string[]) =>
+    !inputText.trim() &&
+    list.map((idea) => (
+      <button
+        key={idea}
+        type="button"
+        onClick={() => {
+          setInputText(idea);
+          textareaRef.current?.focus();
+        }}
+        className={ideaPill}
+      >
+        {idea}
+      </button>
+    ));
+  // The photo or document shown in the mode's tile; any other files are listed next to it
+  const slotFile =
+    composerMode === 'chat' ? undefined : pendingFiles.find((f) => (composerMode === 'pdf' ? !f.isImage : f.isImage));
+  const slot = (label: string, kind: 'photo' | 'document') => (
+    <FileSlot label={label} file={slotFile} onAdd={() => pickFile(kind)} onRemove={() => slotFile && removePending(slotFile.localId)} />
+  );
+  const homeTop = (
+    <>
+      {composerMode === 'video' && slot('Start frame', 'photo')}
+      {composerMode === 'video' && !gifMode && (
+        <FileSlot label="End frame" onAdd={() => setHomeNotice("End frames aren't available yet. Add a start frame and describe how the clip should end.")} />
+      )}
+      {composerMode === 'image' && slot('Your photo', 'photo')}
+      {composerMode === 'pdf' && slot('Add a file', 'document')}
+      {fileTray(pendingFiles.filter((f) => f !== slotFile), '')}
+      {composerMode === 'image' && !pendingFiles.length && ideas(IMAGE_IDEAS)}
+      {gifMode && !pendingFiles.length && ideas(GIF_IDEAS)}
+      {composerMode === 'chat' &&
+        !pendingFiles.length &&
+        !inputText.trim() &&
+        promptSuggestions.map(({ title, description, prompt, icon: Icon }) => (
+          <button
+            key={title}
+            type="button"
+            title={description}
+            onClick={() => {
+              setInputText(prompt);
+              textareaRef.current?.focus();
+            }}
+            className={ideaPill}
+          >
+            <Icon className="h-3.5 w-3.5" />
+            {title}
+          </button>
+        ))}
+    </>
+  );
+  const labelOf = <T extends string>(options: { value: T; label: string }[], value: T) => options.find((o) => o.value === value)?.label;
+  const optionChip = <T extends string>(name: string, text: string | undefined, options: { value: T; label: string }[], value: T, onChange: (v: T) => void) => (
+    <ChipMenu
+      label={name}
+      menu={(close) => (
+        <OptionList
+          label={name}
+          options={options}
+          value={value}
+          onChange={(v) => {
+            onChange(v);
+            close();
+          }}
+        />
+      )}
+    >
+      {text}
+    </ChipMenu>
+  );
+  const homeSettings = (
+    <>
+      {composerMode === 'image' && optionChip('Shape', imageShape || 'Any shape', IMAGE_SHAPE_CHOICES, imageShape, setImageShape)}
+      {composerMode === 'image' &&
+        optionChip('Style', imageStyle ? labelOf(IMAGE_STYLE_CHOICES, imageStyle) : 'Style', IMAGE_STYLE_CHOICES, imageStyle, setImageStyle)}
+      {composerMode === 'video' && (
+        <>
+          {optionChip('Shape', videoShape || 'Any shape', VIDEO_SHAPE_CHOICES, videoShape, setVideoShape)}
+          <ChipMenu
+            label="Length"
+            menu={() => (
+              <p className="max-w-56 px-3 py-2 text-[13px] leading-5 text-leo-muted">
+                {gifMode ? 'GIFs are about 4 seconds and loop.' : `Videos are about ${usage?.tier === 'pro' ? '5–10' : '5'} seconds.`} Choosing the length here isn&apos;t
+                available yet.
+              </p>
+            )}
+          >
+            {gifMode ? '4 sec' : '5 sec'}
+          </ChipMenu>
+          {optionChip('Camera move', videoCamera ? labelOf(VIDEO_CAMERA_CHOICES, videoCamera) : 'Camera move', VIDEO_CAMERA_CHOICES, videoCamera, setVideoCamera)}
+          <ChipMenu
+            label="More video settings"
+            className="px-2.5"
+            menu={() => (
+              <div className="space-y-2 p-2">
+                <ChoiceRow label="Format" options={VIDEO_FORMAT_CHOICES} value={videoFormat} onChange={setVideoFormat} />
+                <ChoiceRow label="Style" options={VIDEO_STYLE_CHOICES} value={videoStyle} onChange={setVideoStyle} />
+                {!gifMode && <ChoiceRow label="Audio" options={VIDEO_AUDIO_CHOICES} value={videoAudio} onChange={setVideoAudio} />}
+              </div>
+            )}
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+          </ChipMenu>
+        </>
+      )}
+    </>
+  );
+  const homePlaceholder = {
+    chat: 'Ask Leo anything…',
+    image: pendingFiles.length ? 'Describe how to change the picture…' : 'Describe the image you want…',
+    video: gifMode ? 'Describe the GIF you want…' : 'Describe the scene between your frames…',
+    pdf: pendingFiles.length ? 'Ask about the file…' : 'Describe the PDF you want, or paste your notes…',
+  }[composerMode];
+  const allowance = imageMode ? usage?.images : videoMode ? usage?.videos : undefined;
+  const homeNote = homeNotice
+    ? homeNotice
+    : footer
+      ? footer.text
+      : allowance && allowance.limit > 0
+        ? `${allowance.remaining} of ${allowance.limit} ${imageMode ? 'image' : 'video/GIF'}${allowance.limit === 1 ? '' : 's'} left today`
+        : 'Ask Leo can make mistakes. Verify important information.';
+  const homeComposer = (
+    // Always dark: it sits on the gradient in both themes
+    <div className="dark">
+      {enhancePanel}
+      <HomeComposer
+        mode={composerMode}
+        onMode={pickMode}
+        text={inputText}
+        onText={setInputText}
+        onKeyDown={handleKeyDown}
+        onPaste={handlePaste}
+        textareaRef={textareaRef}
+        placeholder={homePlaceholder}
+        canSend={canSend}
+        onSend={() => handleSubmit()}
+        onDropFiles={addFiles}
+        top={homeTop}
+        settings={homeSettings}
+        tools={
+          <>
+            {attachMenu(true)}
+            {writingTools}
+          </>
+        }
+      />
+      <p
+        role={footer?.isError ? 'alert' : 'status'}
+        className={`mx-auto mt-2 w-fit rounded-full px-3 py-0.5 text-center text-xs text-white ${homeNotice || footer ? 'bg-black/60' : ''}`}
+      >
+        {homeNote}{' '}
+        {!homeNotice && footer?.action && (
+          <button type="button" onClick={footer.action.run} className="font-medium underline">
+            {footer.action.label}
+          </button>
+        )}
+      </p>
+      {(['photo', 'document'] as const).map((kind) => (
+        <input
+          key={kind}
+          ref={kind === 'photo' ? photoInputRef : documentInputRef}
+          type="file"
+          accept={kind === 'photo' ? IMAGE_ACCEPT : DOCUMENT_ACCEPT}
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files?.length) addFiles(e.target.files);
+            e.target.value = '';
+          }}
+        />
+      ))}
+    </div>
+  );
+
   return (
-    <div className="flex-1 flex h-full overflow-hidden bg-white dark:bg-[#18181b] transition-colors">
+    <div className="flex-1 flex h-full overflow-hidden bg-leo-bg transition-colors">
       {/* Left Column: Chat Conversation Stream & Docked Input Bar */}
       <div
-        className={`flex-1 flex flex-col h-full overflow-hidden transition-all duration-200 ${
+        className={`relative flex-1 flex flex-col h-full overflow-hidden transition-all duration-200 ${
           isArtifactPanelOpen ? 'w-full lg:w-3/5 xl:w-7/12' : 'w-full'
         }`}
       >
@@ -971,7 +1443,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
             pinnedToBottomRef.current = fromBottom < 120;
             setShowJump(hasMessages && fromBottom > 400);
           }}
-          className="flex-1 overflow-y-auto px-3 sm:px-4 md:px-8 py-4 sm:py-6"
+          className={`flex-1 overflow-y-auto ${isHome ? '' : 'px-3 sm:px-4 md:px-8 py-4 sm:py-6'}`}
         >
           {messages.length === 0 && isConversationLoading ? (
             <div className="max-w-3xl mx-auto space-y-8 py-4 animate-pulse" aria-busy="true" aria-label="Loading conversation">
@@ -990,47 +1462,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
           ) : messages.length === 0 && emptyState ? (
             emptyState
           ) : messages.length === 0 ? (
-            /* Clean, Welcoming ChatGPT / Claude Hero Screen */
-            <div className="min-h-full max-w-2xl mx-auto flex flex-col justify-center items-center text-center px-4 py-8 animate-in fade-in duration-300">
-              <div className="w-14 h-14 rounded-2xl bg-white dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700/80 p-2.5 flex items-center justify-center mb-4 shadow-xs">
-                <img src="/logo-chart-transparent.png" alt="Ask Leo" className="w-full h-full object-contain" />
-              </div>
-              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-gray-900 dark:text-zinc-50 mb-2">
-                What can Leo help you with today?
-              </h1>
-              <p className="text-sm text-gray-500 dark:text-zinc-400 max-w-md mb-8">
-                Write, plan, learn or get today&apos;s news. Just ask.
-              </p>
-
-              {/* Suggestion Starter Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full text-left">
-                {promptSuggestions.map((item, idx) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={idx}
-                      onClick={() => {
-                        setInputText(item.prompt);
-                        if (textareaRef.current) {
-                          textareaRef.current.focus();
-                        }
-                      }}
-                      className="p-3.5 rounded-2xl border border-gray-200/80 dark:border-zinc-800 bg-gray-50/60 dark:bg-zinc-900/40 hover:bg-gray-100/80 dark:hover:bg-zinc-800/60 hover:border-gray-300 dark:hover:border-zinc-700 transition-all text-left group shadow-xs"
-                    >
-                      <div className="flex items-center gap-2 mb-1">
-                        <Icon className="w-4 h-4 text-orange-600 dark:text-orange-400 group-hover:scale-110 transition-transform" />
-                        <span className="text-xs font-semibold text-gray-900 dark:text-zinc-100">
-                          {item.title}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-gray-500 dark:text-zinc-400 line-clamp-2">
-                        {item.description}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <HomeView composer={homeComposer} onPreset={applyPreset} onComposerVisible={setIsHomeComposerVisible} trendingRef={trendingRef} />
           ) : (
             /* Active Conversation Messages */
             <div ref={contentRef} className="max-w-3xl mx-auto space-y-6">
@@ -1120,8 +1552,29 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
           )}
         </div>
 
-        {/* Clean, Floating ChatGPT & Claude style Prompt Input Bar */}
-        <div className="relative px-3 sm:px-4 md:px-8 pb-[max(1rem,env(safe-area-inset-bottom))] pt-1 bg-white/80 dark:bg-[#18181b]/80 backdrop-blur-md shrink-0">
+        {isHome && !isHomeComposerVisible && (
+          <BottomPromptBar
+            mode={composerMode}
+            onMode={pickMode}
+            text={inputText}
+            onText={setInputText}
+            onKeyDown={handleKeyDown}
+            canSend={canSend}
+            onSend={() => handleSubmit()}
+            fileCount={pendingFiles.length}
+            note={
+              footer?.isError && (
+                <p role="alert" className="mx-auto mb-2 w-fit rounded-full bg-black/80 px-3 py-1 text-center text-xs text-white">
+                  {footer.text}
+                </p>
+              )
+            }
+          />
+        )}
+
+        {/* Clean, Floating ChatGPT & Claude style Prompt Input Bar (the home screen has its own) */}
+        {!isHome && (
+        <div className="relative px-3 sm:px-4 md:px-8 pb-[max(1rem,env(safe-area-inset-bottom))] pt-1 bg-leo-bg/80 backdrop-blur-md shrink-0">
           {showJump && (
             <button
               type="button"
@@ -1135,73 +1588,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
           )}
           <div className="max-w-3xl mx-auto">
             {/* Input Container (Claude / ChatGPT style rounded pill container) */}
-            {/* Enhance prompt: compare "Your prompt" with the improved one, then choose */}
-            {enhance && (
-              <div className="mb-2 rounded-2xl border border-gray-200 dark:border-zinc-700/80 bg-white dark:bg-[#202024] shadow-md shadow-gray-200/50 dark:shadow-black/20 animate-in fade-in slide-in-from-bottom-1 duration-150">
-                <div className="flex items-center justify-between gap-2 px-2 pt-2">
-                  <div className="flex gap-1" role="tablist" aria-label="Prompt versions">
-                    {(['original', 'enhanced'] as const).map((tab) => (
-                      <button
-                        key={tab}
-                        role="tab"
-                        aria-selected={enhance.tab === tab}
-                        disabled={tab === 'enhanced' && enhance.status !== 'ready'}
-                        onClick={() => setEnhance({ ...enhance, tab })}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors disabled:opacity-60 ${
-                          enhance.tab === tab
-                            ? 'bg-orange-500/10 text-orange-700 dark:text-orange-300'
-                            : 'text-gray-600 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-800'
-                        }`}
-                      >
-                        {tab === 'enhanced' && <Sparkles className="w-3.5 h-3.5" />}
-                        {tab === 'original' ? 'Your prompt' : 'Enhanced'}
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    onClick={() => setEnhance(null)}
-                    title="Close"
-                    aria-label="Close"
-                    className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:text-zinc-500 dark:hover:text-zinc-200 hover:bg-gray-100 dark:hover:bg-zinc-800"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                <div className="px-4 py-3 max-h-48 overflow-y-auto text-sm leading-6 text-gray-800 dark:text-zinc-200 whitespace-pre-wrap" role="tabpanel">
-                  {enhance.tab === 'enhanced' && enhance.status === 'loading' ? (
-                    <span className="flex items-center gap-2 text-gray-500 dark:text-zinc-400">
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      Improving your prompt…
-                    </span>
-                  ) : enhance.tab === 'enhanced' ? (
-                    enhance.enhanced
-                  ) : (
-                    enhance.original
-                  )}
-                </div>
-
-                {enhance.status === 'error' && (
-                  <p className="px-4 pb-2 text-xs text-rose-600 dark:text-rose-400">{enhance.error}</p>
-                )}
-
-                <div className="flex justify-end gap-2 px-3 pb-3">
-                  <button
-                    onClick={() => setEnhance(null)}
-                    className="px-3 py-1.5 rounded-full text-xs font-medium text-gray-700 dark:text-zinc-300 border border-gray-200 dark:border-zinc-700 hover:bg-gray-100 dark:hover:bg-zinc-800"
-                  >
-                    Keep mine
-                  </button>
-                  <button
-                    onClick={applyEnhanced}
-                    disabled={enhance.status !== 'ready'}
-                    className="px-3 py-1.5 rounded-full text-xs font-semibold bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 hover:opacity-90 disabled:opacity-40"
-                  >
-                    Use enhanced
-                  </button>
-                </div>
-              </div>
-            )}
+            {enhancePanel}
 
             {/* Files dropped anywhere on the box are attached */}
             <div
@@ -1231,7 +1618,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                   Create image
                   <button
                     type="button"
-                    onClick={() => setImageMode(false)}
+                    onClick={() => setPickedMode(null)}
                     title="Cancel image mode"
                     className="-my-0.5 rounded-full p-1 hover:bg-orange-500/20"
                   >
@@ -1280,7 +1667,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                     {gifMode ? 'Create GIF' : 'Create video'}
                     <button
                       type="button"
-                      onClick={() => setVideoMode(false)}
+                      onClick={() => setPickedMode(null)}
                       title={gifMode ? 'Cancel GIF mode' : 'Cancel video mode'}
                       className="-my-0.5 rounded-full p-1 hover:bg-orange-500/20"
                     >
@@ -1322,77 +1709,12 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
               </div>
             )}
             {/* Attached files, waiting to be sent */}
-            {pendingFiles.length > 0 && (
-              <div className="flex gap-2 overflow-x-auto px-3 pt-3" aria-label="Attached files">
-                {pendingFiles.map((f) => (
-                  <div
-                    key={f.localId}
-                    title={f.error ? `${f.name}: ${f.error}` : f.name}
-                    className={`relative shrink-0 flex items-center gap-2 rounded-xl border ${
-                      f.status === 'error' ? 'border-rose-300 dark:border-rose-500/50' : 'border-gray-200 dark:border-zinc-700'
-                    } bg-gray-50 dark:bg-zinc-800/70 ${f.isImage ? 'p-0' : 'pl-2 pr-7 py-1.5 max-w-52'}`}
-                  >
-                    {f.isImage && f.previewUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={f.previewUrl} alt={f.name} className="w-14 h-14 rounded-xl object-cover" />
-                    ) : (
-                      <>
-                        <span className="w-8 h-8 rounded-lg bg-orange-500/10 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
-                          {f.status === 'error' ? <AlertCircle className="w-4 h-4 text-rose-500" /> : <FileText className="w-4 h-4" />}
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block truncate text-xs font-medium text-gray-900 dark:text-zinc-100">{f.name}</span>
-                          <span className={`block truncate text-[11px] ${f.status === 'error' ? 'text-rose-600 dark:text-rose-400' : 'text-gray-500 dark:text-zinc-400'}`}>
-                            {f.status === 'uploading' ? 'Uploading…' : f.status === 'error' ? f.error : formatBytes(f.size)}
-                          </span>
-                        </span>
-                      </>
-                    )}
-                    {f.isImage && f.status !== 'ready' && (
-                      <span className="absolute inset-0 rounded-xl bg-black/40 flex items-center justify-center">
-                        {f.status === 'uploading' ? <Loader2 className="w-4 h-4 text-white animate-spin" /> : <AlertCircle className="w-4 h-4 text-white" />}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => removePending(f.localId)}
-                      title="Remove"
-                      aria-label={`Remove ${f.name}`}
-                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-zinc-900/80 text-white flex items-center justify-center hover:bg-zinc-900"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
+            {fileTray(pendingFiles, 'px-3 pt-3')}
 
             {/* One row: the text grows upward, mic and send stay together at the bottom right */}
             <div className="flex items-end gap-1.5 pl-2 pr-2 py-2">
               {/* "+" menu: files, photos, documents, camera (guests are asked to log in) */}
-              <AttachMenu
-                canAttach={canAttach}
-                attachedCount={pendingFiles.length}
-                onPick={addFiles}
-                onLogin={onLogin}
-                onCreateImage={() => {
-                  setVideoMode(false);
-                  setImageMode(true);
-                  textareaRef.current?.focus();
-                }}
-                onCreateVideo={() => {
-                  setImageMode(false);
-                  setVideoFormat('video');
-                  setVideoMode(true);
-                  textareaRef.current?.focus();
-                }}
-                onCreateGif={() => {
-                  setImageMode(false);
-                  setVideoFormat('gif');
-                  setVideoMode(true);
-                  textareaRef.current?.focus();
-                }}
-              />
+              {attachMenu(false)}
               <textarea
                 ref={textareaRef}
                 value={inputText}
@@ -1419,47 +1741,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
               />
 
               <div className="flex items-center gap-1 shrink-0">
-                {/* Enhance prompt (once something is typed) */}
-                {inputText.trim().length >= 3 && (
-                  <button
-                    type="button"
-                    onClick={enhancePrompt}
-                    disabled={!canEnhance}
-                    title="Enhance prompt"
-                    aria-label="Enhance prompt"
-                    className="w-9 h-9 rounded-full flex items-center justify-center text-orange-600 dark:text-orange-400 hover:bg-orange-500/10 transition-all active:scale-95 disabled:opacity-50 animate-in fade-in duration-150"
-                  >
-                    {enhance?.status === 'loading' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                  </button>
-                )}
-
-                {/* Voice typing: tap to record, tap again to stop; the clip is transcribed on the server */}
-                {voice.isSupported && (
-                  <button
-                    type="button"
-                    onClick={toggleVoice}
-                    disabled={voice.isTranscribing}
-                    title={voice.isListening ? 'Stop and transcribe' : voice.isTranscribing ? 'Transcribing…' : 'Voice typing'}
-                    aria-label={voice.isListening ? 'Stop and transcribe' : voice.isTranscribing ? 'Transcribing' : 'Voice typing'}
-                    aria-pressed={voice.isListening}
-                    className={`h-9 rounded-full flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
-                      voice.isListening
-                        ? 'px-3 bg-rose-500 text-white shadow-xs'
-                        : voice.isTranscribing
-                          ? 'px-3 bg-gray-100 dark:bg-zinc-800 text-gray-600 dark:text-zinc-300'
-                          : 'w-9 text-gray-500 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-zinc-100 hover:bg-gray-100 dark:hover:bg-zinc-800'
-                    }`}
-                  >
-                    {voice.isListening && <span className="w-2 h-2 rounded-full bg-white animate-pulse" />}
-                    {voice.isTranscribing ? <Loader2 className="w-4 h-4 animate-spin" /> : voice.isListening ? <Square className="w-3 h-3 fill-current" /> : <Mic className="w-4 h-4" />}
-                    {voice.isListening && (
-                      <span className="text-xs font-medium tabular-nums">
-                        <span className="hidden sm:inline">Listening </span>0:{String(voice.seconds).padStart(2, '0')}
-                      </span>
-                    )}
-                    {voice.isTranscribing && <span className="hidden sm:inline text-xs font-medium">Writing…</span>}
-                  </button>
-                )}
+                {writingTools}
 
                 {/* Send / Stop Button */}
                 {isLoading && onStop ? (
@@ -1493,33 +1775,15 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
             </div>
 
             {/* Footer: attach or voice error, remaining messages when running low, otherwise the disclaimer */}
-            {attachError ? (
-              <div className="text-center mt-2 text-[11px] text-rose-600 dark:text-rose-400" role="alert">
-                {attachError}{' '}
-                <button onClick={() => setAttachError(null)} className="underline font-medium">
-                  Dismiss
-                </button>
-              </div>
-            ) : voice.error ? (
-              <div className="text-center mt-2 text-[11px] text-rose-600 dark:text-rose-400" role="alert">
-                {voice.error}{' '}
-                <button onClick={voice.clearError} className="underline font-medium">
-                  Dismiss
-                </button>
-              </div>
-            ) : usage?.daily.remaining !== null && usage?.daily.remaining !== undefined && usage.daily.remaining <= 3 ? (
-              <div className="text-center mt-2 text-[11px] text-amber-700 dark:text-amber-400">
-                {usage.daily.remaining === 0
-                  ? "You've reached today's message limit."
-                  : `${usage.daily.remaining} message${usage.daily.remaining === 1 ? '' : 's'} left today.`}{' '}
-                {usage.tier === 'guest' && onLogin && (
-                  <button onClick={onLogin} className="underline font-medium">
-                    Log in for more
-                  </button>
-                )}
-                {usage.tier === 'free' && onUpgrade && (
-                  <button onClick={onUpgrade} className="underline font-medium">
-                    Upgrade for more
+            {footer ? (
+              <div
+                className={`text-center mt-2 text-[11px] ${footer.isError ? 'text-rose-600 dark:text-rose-400' : 'text-amber-700 dark:text-amber-400'}`}
+                role={footer.isError ? 'alert' : undefined}
+              >
+                {footer.text}{' '}
+                {footer.action && (
+                  <button onClick={footer.action.run} className="underline font-medium">
+                    {footer.action.label}
                   </button>
                 )}
               </div>
@@ -1530,6 +1794,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
             )}
           </div>
         </div>
+        )}
       </div>
 
       {/* Right Column: Code Canvas / Artifact Inspector */}
