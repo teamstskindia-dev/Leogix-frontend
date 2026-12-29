@@ -173,7 +173,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 };
 
 /** The bell. There are no notifications to load yet (no backend for them), and it says so. */
-const Notifications: React.FC = () => {
+export const Notifications: React.FC = () => {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useDismiss(ref, open, () => setOpen(false));

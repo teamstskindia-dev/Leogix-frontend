@@ -24,3 +24,17 @@ The phone layout uses the same data and actions as the desktop one. It adds no b
 | Trending on phones | Its own fixed list of 14 ideas (`TRENDING_PHONE` in `homeContent.ts`), as in the phone design | The same feed as Explore / Trending, with a tile shape per item |
 | Duration badges ("0:05") | A label on a still picture | The clip's real length, from that feed |
 | Notifications bell | Left out of the phone home screen (it isn't in the design); still in the header of chats and the library | As in the table above |
+
+## Image studio
+
+The studio (`/?view=image`) sends its pictures through the existing `POST /ai/chat/stream` in image mode, uploads photos through the existing uploads, and reads earlier pictures from the library. Each picture is its own chat.
+
+| UI element | What it does today | Backend needed |
+| --- | --- | --- |
+| How many (1 to 6) | Can be picked. Above 1, a note says one image is made; no count is sent | A `count` in `ImageOptionsDto`, several images per request, and the daily allowance reduced by that number |
+| Size 4:5 | Sends 3:4, the closest accepted shape, and says so | `4:5` in `ImageOptionsDto.aspectRatio` and in the image models' settings |
+| Styles Cinematic, 3D, Minimal | Added to the prompt in words. Cinematic also sends the `photo` style and 3D the `illustration` style | `cinematic`, `3d` and `minimal` in `ImageOptionsDto.style`, with models and prompts for each |
+| Leaving while a picture is made | The request is stopped, so the page asks to stay open | Finish the picture in the background and save it, as videos do |
+| Progress bar | Moves without a percentage | A progress value in the stream |
+| Need an idea | A fixed list in `src/components/studio/studioContent.ts` | The curated feed described under Explore / Trending |
+| Notifications bell | Says notifications aren't available yet | As in the first table |

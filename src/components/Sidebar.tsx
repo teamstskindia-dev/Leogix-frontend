@@ -59,6 +59,8 @@ interface SidebarProps {
   onCloseMobile?: () => void;
   // The home screen is open
   isHome?: boolean;
+  // The page of one kind of creation is open (the image studio)
+  activeCreate?: ComposerMode;
   // Home (mode null), or home with the message box set to one mode
   onOpenHome: (mode: ComposerMode | null) => void;
   onExplore: () => void;
@@ -139,6 +141,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   mobileOpen = false,
   onCloseMobile,
   isHome = false,
+  activeCreate,
   onOpenHome,
   onExplore,
   projects = [],
@@ -254,7 +257,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <>
             <div className="space-y-0.5">
               {CREATE.map(({ mode, label, icon }) => (
-                <NavRow key={mode} icon={icon} label={label} collapsed={isCollapsed} compact onClick={() => onOpenHome(mode)} />
+                <NavRow key={mode} icon={icon} label={label} active={mode === activeCreate} collapsed={isCollapsed} compact onClick={() => onOpenHome(mode)} />
               ))}
             </div>
             <div className={isCollapsed ? 'mt-0.5' : 'mt-[18px]'}>{libraryRow}</div>
@@ -266,7 +269,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 key={mode}
                 type="button"
                 onClick={() => onOpenHome(mode)}
-                className="group flex h-[52px] min-w-0 items-center gap-2.5 rounded-[14px] border border-leo-line bg-leo-card px-3 text-[15px] font-medium text-leo-text transition hover:border-leo-dim active:scale-[0.97]"
+                aria-current={mode === activeCreate ? 'page' : undefined}
+                className={`group flex h-[52px] min-w-0 items-center gap-2.5 rounded-[14px] border px-3 text-[15px] font-medium text-leo-text transition hover:border-leo-dim active:scale-[0.97] ${
+                  mode === activeCreate ? 'border-leo-dim bg-leo-active' : 'border-leo-line bg-leo-card'
+                }`}
               >
                 <span className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[10px] text-white transition-transform group-hover:scale-105 ${color}`}>
                   <Icon className="h-[15px] w-[15px]" />
