@@ -173,8 +173,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const looseSessions = sessions.filter((s) => !s.projectId);
   const recent = [...looseSessions.filter((s) => s.pinned), ...looseSessions.filter((s) => !s.pinned)];
   const chatKinds = useChatKinds(user?.id, `${sessions[0]?.id ?? ''}|${activeSessionId}`);
-  // The dark design for wide screens lists what to create; the light theme and the phone drawer show tiles
-  const isList = theme === 'dark' && !isMobile;
+  // Wide screens list what to create; the phone drawer has its own design, with tiles
+  const isList = !isMobile;
   const libraryRow = onOpenLibrary && (
     <NavRow
       icon={LayoutGrid}
@@ -260,27 +260,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className={isCollapsed ? 'mt-0.5' : 'mt-[18px]'}>{libraryRow}</div>
           </>
         ) : (
-        <div className={isCollapsed ? 'mt-3 space-y-2' : 'grid grid-cols-2 gap-2'}>
-          {CREATE.map(({ mode, label, icon: Icon, color }) => (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => onOpenHome(mode)}
-              title={isCollapsed ? label : undefined}
-              aria-label={label}
-              className={`group flex items-center transition active:scale-[0.97] ${
-                isCollapsed
-                  ? 'mx-auto h-10 w-10 justify-center rounded-xl hover:bg-leo-text/5'
-                  : 'h-[52px] min-w-0 gap-2.5 rounded-[14px] border border-leo-line bg-leo-card px-3 text-[15px] font-medium text-leo-text hover:border-leo-dim'
-              }`}
-            >
-              <span className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[10px] text-white transition-transform group-hover:scale-105 ${color}`}>
-                <Icon className="h-[15px] w-[15px]" />
-              </span>
-              {!isCollapsed && label}
-            </button>
-          ))}
-        </div>
+          <div className="grid grid-cols-2 gap-2">
+            {CREATE.map(({ mode, label, icon: Icon, color }) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => onOpenHome(mode)}
+                className="group flex h-[52px] min-w-0 items-center gap-2.5 rounded-[14px] border border-leo-line bg-leo-card px-3 text-[15px] font-medium text-leo-text transition hover:border-leo-dim active:scale-[0.97]"
+              >
+                <span className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[10px] text-white transition-transform group-hover:scale-105 ${color}`}>
+                  <Icon className="h-[15px] w-[15px]" />
+                </span>
+                {label}
+              </button>
+            ))}
+          </div>
         )}
 
         {isCollapsed ? null : isLoadingList ? (
@@ -375,7 +369,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onClick={onUpgrade}
               disabled={!onUpgrade}
               title={onUpgrade ? undefined : 'Upgrades are not available yet'}
-              className={`h-11 w-full rounded-[14px] ${isList ? 'mt-3.5 bg-[#f4f1f8] text-base font-semibold text-[#17141f]' : 'mt-3 bg-white text-sm font-bold text-[#2a1746]'} transition enabled:hover:bg-[#ece8f4] enabled:active:scale-[0.98] disabled:cursor-not-allowed`}
+              className={`h-11 w-full rounded-[14px] ${isList ? 'mt-3.5 bg-[#17141f] text-base font-semibold text-white enabled:hover:opacity-90 dark:bg-[#f4f1f8] dark:text-[#17141f]' : 'mt-3 bg-white text-sm font-bold text-[#2a1746] enabled:hover:bg-[#ece8f4]'} transition enabled:active:scale-[0.98] disabled:cursor-not-allowed`}
             >
               Upgrade
             </button>
@@ -488,7 +482,7 @@ const ProfileMenu: React.FC<{
         title={name}
         className={`flex items-center gap-2.5 rounded-xl transition-colors hover:bg-leo-text/5 ${collapsed ? 'mx-auto p-1' : 'w-full px-2 py-1.5 text-left'}`}
       >
-        <span className={`flex ${compact ? 'h-[34px] w-[34px] bg-[#2a2434]' : 'h-9 w-9 bg-leo-text/[0.13]'} shrink-0 items-center justify-center rounded-full text-[13px] font-semibold text-leo-text`}>{initials}</span>
+        <span className={`flex ${compact ? 'h-[34px] w-[34px] bg-leo-active dark:bg-[#2a2434]' : 'h-9 w-9 bg-leo-text/[0.13]'} shrink-0 items-center justify-center rounded-full text-[13px] font-semibold text-leo-text`}>{initials}</span>
         {!collapsed && (
           <span className="min-w-0">
             <span className="flex items-center gap-1.5 text-sm font-semibold leading-[18px] text-leo-text">
