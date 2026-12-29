@@ -4,7 +4,7 @@ import { Attachment } from '@/types';
 import { attachmentDownloadUrl, attachmentUrl } from '@/utils/attachments';
 
 /** The picture's bytes (the link redirects to storage, which allows reading them from this page). */
-async function imageBlob(id: string): Promise<Blob> {
+export async function imageBlob(id: string): Promise<Blob> {
   const res = await fetch(attachmentUrl(id));
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.blob();

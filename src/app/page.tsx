@@ -1126,6 +1126,12 @@ function LeogixApp() {
               isLoading={isLoading}
               usage={usage}
               onGenerate={(prompt, options) => void handleSendMessage(prompt, { ...options, mode: 'image', newChat: true })}
+              onEdit={(prompt, options) => void handleSendMessage(prompt, { ...options, mode: 'image' })}
+              // The clip is made in the picture's chat, which shows its progress
+              onAnimate={(prompt, image) => {
+                setIsStudioOpen(false);
+                void handleSendMessage(prompt, { mode: 'video', attachments: [image], videoOptions: { audio: true } });
+              }}
               onRegenerate={handleRegenerate}
               onStop={stopStreaming}
               onUpgrade={upgradeHandler}
