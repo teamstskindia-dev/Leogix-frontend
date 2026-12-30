@@ -14,6 +14,7 @@ import { UpgradeModal } from '@/components/UpgradeModal';
 import { NewProjectModal, ProjectOverview } from '@/components/ProjectView';
 import { LibraryView } from '@/components/LibraryView';
 import { ImageStudio } from '@/components/studio/ImageStudio';
+import { VideoStudio } from '@/components/studio/VideoStudio';
 import { useSinglePlayingMedia } from '@/hooks/useSinglePlayingMedia';
 import { useKeyboardAwareHeight } from '@/hooks/useKeyboardAwareHeight';
 import { useAuth } from '@/context/AuthContext';
@@ -126,7 +127,8 @@ function toChatMessages(raw: unknown): ChatMessage[] {
     }));
 }
 
-type Route = { chat?: string; project?: string; library?: boolean; studio?: boolean };
+type Studio = 'image' | 'video';
+type Route = { chat?: string; project?: string; library?: boolean; studio?: Studio };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -137,7 +139,8 @@ function readRoute(search: string): Route {
   if (chat && UUID.test(chat)) return { chat };
   if (project && UUID.test(project)) return { project };
   if (params.get('view') === 'library') return { library: true };
-  if (params.get('view') === 'image') return { studio: true };
+  const view = params.get('view');
+  if (view === 'image' || view === 'video') return { studio: view };
   return {};
 }
 
@@ -145,7 +148,7 @@ function routeUrl(route: Route): string {
   if (route.chat) return `/?c=${route.chat}`;
   if (route.project) return `/?p=${route.project}`;
   if (route.library) return '/?view=library';
-  if (route.studio) return '/?view=image';
+  if (route.studio) return `/?view=${route.studio}`;
   return '/';
 }
 
@@ -199,8 +202,9 @@ function LeogixApp() {
   const closeNewProject = useCallback(() => setIsNewProjectOpen(false), []);
   // Library: everything Leo has created (shown instead of the chat)
   const [isLibraryOpen, setIsLibraryOpen] = useState(false);
-  // Image studio (shown instead of the chat, too). Its latest picture is the open chat
-  const [isStudioOpen, setIsStudioOpen] = useState(false);
+  // Image or video studio (shown instead of the chat, too). Its latest picture or video is the open chat
+  const [studio, setStudio] = useState<Studio | null>(null);
+  const isStudioOpen = !!studio;
   // What the sidebar or the search box asked the home screen to show
   const [homeRequest, setHomeRequest] = useState<HomeRequest | null>(null);
   // Only one video plays at a time; the layout stays above the on-screen keyboard on tablets
@@ -445,7 +449,7 @@ function LeogixApp() {
       regenerate?: boolean;
       attachments?: Attachment[];
       mode?: 'image' | 'video';
-      // Start a new chat, whichever one is open (the image studio: each picture is its own chat)
+      // Start a new chat, whichever one is open (the studios: each picture or video is its own chat)
       newChat?: boolean;
       imageOptions?: { style?: string; aspectRatio?: string };
       videoOptions?: {
@@ -755,15 +759,15 @@ function LeogixApp() {
     resetToNewChat();
     setActiveProjectId(null);
     setIsLibraryOpen(false);
-    setIsStudioOpen(false);
+    setStudio(null);
     setHomeRequest(null);
   };
 
-  const handleOpenStudio = () => {
-    // Already there with a picture on its way: opening it again must not stop that
-    if (isStudioOpen && isLoading) return;
+  const handleOpenStudio = (kind: Studio) => {
+    // Already there with a picture or video on its way: opening it again must not stop that
+    if (studio === kind && (isLoading || videoPending)) return;
     handleNewSession();
-    setIsStudioOpen(true);
+    setStudio(kind);
   };
 
   // Home, optionally with the message box set to a mode or filled with an idea, or at "Trending"
@@ -772,7 +776,7 @@ function LeogixApp() {
     closeMobileSidebar();
     // Pictures and videos are made for an account
     if (!user && (mode === 'image' || mode === 'video')) return openAuthModal('login');
-    if (mode === 'image' && !request.preset) return handleOpenStudio();
+    if ((mode === 'image' || mode === 'video') && !request.preset) return handleOpenStudio(mode);
     handleNewSession();
     setHomeRequest({ ...request, mode, id: Date.now() });
   };
@@ -781,7 +785,7 @@ function LeogixApp() {
     resetToNewChat();
     setHomeRequest(null);
     setActiveProjectId(null);
-    setIsStudioOpen(false);
+    setStudio(null);
     setIsLibraryOpen(true);
   };
 
@@ -791,7 +795,7 @@ function LeogixApp() {
     setHomeRequest(null);
     setActiveProjectId(id);
     setIsLibraryOpen(false);
-    setIsStudioOpen(false);
+    setStudio(null);
   };
 
   const handleProjectChanged = (patch: Partial<Project> & { id: string }) => {
@@ -900,7 +904,7 @@ function LeogixApp() {
   const handleSelectSession = (id: string) => {
     setHomeRequest(null);
     setIsLibraryOpen(false);
-    setIsStudioOpen(false);
+    setStudio(null);
     if (id === activeSessionId && !isLoadError(chatMessages)) return;
     stopStreaming();
     setActiveSessionId(id);
@@ -977,7 +981,7 @@ function LeogixApp() {
 
   // Keep the URL in step with what is open (signed-in users; guests have nothing saved to link to)
   const currentUrl = routeUrl(
-    isLibraryOpen ? { library: true } : isStudioOpen ? { studio: true } : activeSessionId ? { chat: activeSessionId } : activeProjectId ? { project: activeProjectId } : {},
+    isLibraryOpen ? { library: true } : studio ? { studio } : activeSessionId ? { chat: activeSessionId } : activeProjectId ? { project: activeProjectId } : {},
   );
   const routeReadyRef = useRef(false);
   useEffect(() => {
@@ -990,7 +994,7 @@ function LeogixApp() {
     if (route.chat) handleSelectSession(route.chat);
     else if (route.project) handleSelectProject(route.project);
     else if (route.library) handleOpenLibrary();
-    else if (route.studio) handleOpenStudio();
+    else if (route.studio) handleOpenStudio(route.studio);
     else if (activeSessionId || activeProjectId || isLibraryOpen || isStudioOpen) handleNewSession();
   });
   useEffect(() => {
@@ -1031,7 +1035,7 @@ function LeogixApp() {
       {/* 1. Collapsible Minimal Sidebar with User Auth */}
       <Sidebar
         isHome={isHome}
-        activeCreate={isStudioOpen ? 'image' : undefined}
+        activeCreate={studio ?? undefined}
         onOpenHome={(mode) => openHome({ mode })}
         onExplore={() => openHome({ explore: true })}
         sessions={sessions}
@@ -1093,14 +1097,14 @@ function LeogixApp() {
       <div className="relative flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-leo-bg">
         {/* 2. Header Bar */}
         {isPhoneHome && <div className="absolute inset-x-0 top-[env(safe-area-inset-top)] z-40">{headerSearch}</div>}
-        {/* The studio has its own header; phones keep this one for the menu */}
-        <div className={isStudioOpen ? 'md:hidden' : 'contents'}>
+        {/* The studio has its own header */}
+        <div className={isStudioOpen ? 'hidden' : 'contents'}>
         <HeaderBar
           currentMode={currentMode}
           isArtifactPanelOpen={isArtifactPanelOpen}
           onToggleArtifactPanel={() => setIsArtifactPanelOpen(!isArtifactPanelOpen)}
           hasArtifacts={hasCanvasItems}
-          chatTitle={isLibraryOpen ? 'Library' : isStudioOpen ? 'Image studio' : activeProject ? (activeChatTitle ? `${activeProject.name} › ${activeChatTitle}` : activeProject.name) : activeChatTitle}
+          chatTitle={isLibraryOpen ? 'Library' : studio ? (studio === 'image' ? 'Image studio' : 'Video studio') : activeProject ? (activeChatTitle ? `${activeProject.name} › ${activeChatTitle}` : activeProject.name) : activeChatTitle}
           onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
           onOpenSettings={() => setIsSettingsOpen(true)}
           theme={theme}
@@ -1120,7 +1124,19 @@ function LeogixApp() {
         <main className="flex-1 flex overflow-hidden relative">
           {isLibraryOpen ? (
             <LibraryView onOpenChat={handleSelectSession} />
-          ) : isStudioOpen ? (
+          ) : studio === 'video' ? (
+            <VideoStudio
+              messages={chatMessages}
+              isLoading={isLoading}
+              onGenerate={(prompt, request) => void handleSendMessage(prompt, { ...request, mode: 'video', newChat: true })}
+              // Changes a finished video: the next video of the same chat
+              onEdit={(prompt, request) => void handleSendMessage(prompt, { ...request, mode: 'video' })}
+              onRegenerate={(prompt, request) => void handleSendMessage(prompt, { ...request, mode: 'video', regenerate: true })}
+              onUpgrade={upgradeHandler}
+              onBack={() => openHome()}
+              onOpenChat={activeSessionId ? () => handleSelectSession(activeSessionId) : undefined}
+            />
+          ) : studio === 'image' ? (
             <ImageStudio
               messages={chatMessages}
               isLoading={isLoading}
@@ -1129,12 +1145,13 @@ function LeogixApp() {
               onEdit={(prompt, options) => void handleSendMessage(prompt, { ...options, mode: 'image' })}
               // The clip is made in the picture's chat, which shows its progress
               onAnimate={(prompt, image) => {
-                setIsStudioOpen(false);
+                setStudio(null);
                 void handleSendMessage(prompt, { mode: 'video', attachments: [image], videoOptions: { audio: true } });
               }}
               onRegenerate={handleRegenerate}
               onStop={stopStreaming}
               onUpgrade={upgradeHandler}
+              onBack={() => openHome()}
               onOpenChat={activeSessionId ? () => handleSelectSession(activeSessionId) : undefined}
             />
           ) : (
@@ -1171,6 +1188,7 @@ function LeogixApp() {
               ) : undefined
             }
             homeRequest={homeRequest}
+            onOpenVideoStudio={() => openHome({ mode: 'video' })}
             homeHeader={<MobileHeader onOpenMenu={() => setIsMobileSidebarOpen(true)} onUpgrade={upgradeHandler} />}
             onExploring={setIsExploring}
             inputPlaceholder={activeProject && !activeSessionId ? `New chat in ${activeProject.name}…` : undefined}
@@ -1178,10 +1196,10 @@ function LeogixApp() {
           )}
         </main>
 
-        {/* Phones: a chat has its message box at the bottom instead */}
-        {(isHome || isLibraryOpen || isStudioOpen) && (
+        {/* Phones: a chat has its message box at the bottom instead, the studios their Generate button */}
+        {(isHome || isLibraryOpen) && (
           <MobileNav
-            active={isLibraryOpen ? 'library' : isStudioOpen ? null : isExploring ? 'explore' : 'home'}
+            active={isLibraryOpen ? 'library' : isExploring ? 'explore' : 'home'}
             onHome={() => openHome()}
             onExplore={() => openHome({ explore: true })}
             onCreate={(mode) => openHome({ mode })}

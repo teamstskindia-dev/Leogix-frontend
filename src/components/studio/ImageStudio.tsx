@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, ArrowRight, Box, Brush, Circle, Download, ImageIcon, LayoutTemplate, Loader2, Maximize2, MessageSquare, PenTool, Pencil, Plus, RotateCw, Share, Sparkle, Square, SquareSlash, Type, Video, WandSparkles, X, type LucideIcon } from 'lucide-react';
+import { AlertCircle, ArrowRight, ChevronLeft, Download, ImageIcon, LayoutTemplate, Loader2, Maximize2, MessageSquare, Pencil, Plus, RotateCw, Share, Sparkle, Square, SquareSlash, Video, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import type { Usage } from '@/hooks/useUsage';
 import type { Attachment, ChatMessage } from '@/types';
 import {
@@ -17,14 +18,20 @@ import {
   uploadFile,
 } from '@/utils/attachments';
 import { Notifications } from '../HeaderBar';
-import { ImageViewer, imageBlob } from '../ImageViewer';
+import { ImageViewer } from '../ImageViewer';
 import { hasProPlan } from '../Sidebar';
+import { Choice, FOCUS, moveChoice } from './Choice';
+import { PhoneResult } from './PhoneResult';
+import { StyleModal, StylePicture } from './StyleModal';
+import { DEFAULT_MOVEMENT, NO_UPSCALE, REMOVE_BACKGROUND, VARIATION, finishedImages, requestOf, shareImage, writtenPrompt } from './finishedImages';
 import {
+  ALL_STYLES,
   COUNTS,
   IDEAS,
   IDEA_FILTERS,
   MORE_IDEAS,
   MORE_STYLES,
+  PHONE_IDEAS,
   SIZES,
   STYLES,
   SUGGESTIONS,
@@ -50,6 +57,8 @@ interface ImageStudioProps {
   // Missing while payments are off on the backend
   onUpgrade?: () => void;
   onOpenChat?: () => void;
+  // Phones: the back button of the studio's own header
+  onBack: () => void;
 }
 
 interface Photo {
@@ -60,16 +69,18 @@ interface Photo {
   error?: string;
 }
 
-const LABEL = 'mb-[5px] block text-sm font-semibold leading-5 text-leo-text/80';
-const NOTE = 'mt-1.5 text-xs leading-4 text-leo-dim';
-const FOCUS = 'outline-none focus-visible:ring-2 focus-visible:ring-leo-link';
-const PANEL = 'rounded-[28px] border border-leo-line bg-leo-card';
-const SELECTED = 'border-leo-text bg-leo-text text-leo-bg';
-const UNSELECTED = 'border-leo-line text-leo-text/80 hover:border-leo-dim hover:bg-leo-text/5';
+export const LABEL = 'mb-[5px] block text-sm font-semibold leading-5 text-leo-text/80';
+export const NOTE = 'mt-1.5 text-xs leading-4 text-leo-dim';
+export const PANEL = 'rounded-[28px] border border-leo-line bg-leo-card';
+// Generate: below the form, and on phones in the bar at the bottom
+export const GENERATE = `leo-gradient h-[52px] w-full items-center justify-center gap-2.5 rounded-[18px] text-base font-bold text-white transition enabled:hover:brightness-110 enabled:active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-70 dark:bg-white dark:bg-none! dark:text-[#14121a] dark:enabled:hover:bg-[#ece8f4] dark:enabled:hover:brightness-100 ${FOCUS}`;
+export const SELECTED = 'border-leo-text bg-leo-text text-leo-bg';
+export const UNSELECTED = 'border-leo-line text-leo-text/80 hover:border-leo-dim hover:bg-leo-text/5';
 
-/** The image studio: describe a picture on the left, see it on the right. */
-export const ImageStudio: React.FC<ImageStudioProps> = ({ messages, isLoading, usage, onGenerate, onEdit, onAnimate, onRegenerate, onStop, onUpgrade, onOpenChat }) => {
+/** The image studio: describe a picture on the left, see it on the right (phones: one column). */
+export const ImageStudio: React.FC<ImageStudioProps> = ({ messages, isLoading, usage, onGenerate, onEdit, onAnimate, onRegenerate, onStop, onUpgrade, onOpenChat, onBack }) => {
   const { user } = useAuth();
+  const isMobile = useIsMobile();
   const isPro = hasProPlan(user);
   const [prompt, setPrompt] = useState('');
   const [size, setSize] = useState<StudioSize>('1:1');
@@ -77,12 +88,18 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({ messages, isLoading, u
   const [style, setStyle] = useState<StudioStyle>('photo');
   // How many the picture on its way was asked for as
   const [requested, setRequested] = useState(1);
-  const [showAllStyles, setShowAllStyles] = useState(false);
+  const [isChoosingStyle, setIsChoosingStyle] = useState(false);
+  // Phones: "Edit prompt" shows the form again instead of the finished picture
+  const [wantsForm, setWantsForm] = useState(false);
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const resultsRef = useRef<HTMLElement>(null);
+  const stylesRef = useRef<HTMLDivElement>(null);
+  const allStylesRef = useRef<HTMLButtonElement>(null);
+  // Phones: the results appear with the first request, so they are scrolled to once they are there
+  const showResultsRef = useRef(false);
   // Photos that went out with a request belong to its chat: they are never deleted from here
   const sentRef = useRef(new Set<string>());
 
@@ -92,7 +109,8 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({ messages, isLoading, u
 
   const fillPrompt = (text: string) => {
     setPrompt(text);
-    promptRef.current?.focus({ preventScroll: true });
+    // Phones: the keyboard would cover what was just filled in
+    if (!isMobile) promptRef.current?.focus({ preventScroll: true });
     promptRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
@@ -134,17 +152,43 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({ messages, isLoading, u
   };
 
   const showResults = () => {
+    if (isMobile) {
+      showResultsRef.current = true;
+      return;
+    }
     // One column: the results are below the form
     if (window.matchMedia('(max-width: 1119px)').matches) resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  useEffect(() => {
+    if (!showResultsRef.current || !messages.length) return;
+    showResultsRef.current = false;
+    resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [messages]);
+
+  // Phones: a style picked with an idea can be outside the part of the row in view
+  useEffect(() => {
+    const row = stylesRef.current;
+    const card = row?.querySelector<HTMLElement>('[aria-checked=true]');
+    if (!isMobile || !row || !card) return;
+    const left = card.getBoundingClientRect().left - row.getBoundingClientRect().left;
+    if (left < 0 || left + card.offsetWidth > row.clientWidth) row.scrollBy({ left: left - (row.clientWidth - card.offsetWidth) / 2, behavior: 'smooth' });
+  }, [style, isMobile]);
+
+  const closeStyles = () => {
+    setIsChoosingStyle(false);
+    // Back to where it was opened from, once the form can be used again
+    requestAnimationFrame(() => allStylesRef.current?.focus({ preventScroll: true }));
   };
 
   const generate = () => {
     if (isBlocked) return;
     // Nothing described yet: the prompt is what is missing
     if (!prompt.trim() && !ready.length) return promptRef.current?.focus();
-    const picked = [...STYLES, ...MORE_STYLES].find((s) => s.value === style)!;
+    const picked = ALL_STYLES.find((s) => s.value === style)!;
     ready.forEach((a) => sentRef.current.add(a.id));
     setRequested(count);
+    setWantsForm(false);
     onGenerate([prompt.trim(), picked.words].filter(Boolean).join('\n\n'), {
       imageOptions: { aspectRatio: SIZES.find((s) => s.value === size)!.aspectRatio, ...(picked.style ? { style: picked.style } : {}) },
       attachments: ready,
@@ -158,9 +202,36 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({ messages, isLoading, u
     images && images.limit > 0 && `${images.remaining} of ${images.limit} left today`,
   ].filter(Boolean);
 
+  const editImage = (wish: string, image: Attachment) => {
+    setRequested(1);
+    // Keeps the shape of the picture it starts from
+    const aspectRatio = messages.findLast((m) => m.imageOptions?.aspectRatio)?.imageOptions?.aspectRatio as StudioImageOptions['aspectRatio'];
+    onEdit(wish, { imageOptions: aspectRatio ? { aspectRatio } : {}, attachments: [image] });
+    showResults();
+  };
+  const videosLeft = usage?.videos && usage.videos.limit > 0 ? usage.videos.remaining : undefined;
+
+  const hasPhoneResult = isMobile && finishedImages(messages).length > 0;
+  const phoneHeader = (
+    <header className="relative flex h-[46px] items-center justify-between md:hidden">
+      <button type="button" onClick={hasPhoneResult && wantsForm ? () => setWantsForm(false) : onBack} aria-label="Back" className={`flex h-[46px] w-[46px] items-center justify-center rounded-2xl border border-leo-line bg-leo-card text-leo-text transition active:scale-95 ${FOCUS}`}>
+        <ChevronLeft className="h-5 w-5" />
+      </button>
+      <h1 className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap text-lg font-semibold leading-6 text-leo-text">Image studio</h1>
+      <PlanPill isPro={isPro} onUpgrade={onUpgrade} />
+    </header>
+  );
+
+  if (hasPhoneResult && !wantsForm) {
+    return <PhoneResult header={phoneHeader} messages={messages} isLoading={isLoading} videosLeft={videosLeft} onEdit={editImage} onAnimate={onAnimate} onStop={onStop} onEditPrompt={() => setWantsForm(true)} />;
+  }
+
   return (
-    <div className="flex-1 overflow-y-auto px-4 pb-8 pt-4 sm:px-6 md:px-10 md:pb-12 md:pt-[25px]">
-      <header className="flex items-center gap-3 md:h-11">
+    <>
+    <div inert={isChoosingStyle} className="flex min-w-0 flex-1 flex-col md:contents">
+    <div className="flex-1 overflow-y-auto px-4 pb-8 pt-[max(14px,env(safe-area-inset-top))] sm:px-6 md:px-10 md:pb-12 md:pt-[25px]">
+      {phoneHeader}
+      <header className="hidden items-center gap-3 md:flex md:h-11">
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] border border-leo-line bg-leo-card text-leo-text">
           <ImageIcon className="h-[18px] w-[18px]" />
         </span>
@@ -169,29 +240,30 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({ messages, isLoading, u
           <p className="text-sm leading-[18px] text-leo-muted md:mt-1">Describe it, or start from a photo. Leo handles the rest.</p>
         </div>
         <PlanPill isPro={isPro} onUpgrade={onUpgrade} />
-        {/* Phones: the bell is in the bar above */}
-        <div className="hidden md:block">
-          <Notifications />
-        </div>
+        <Notifications />
       </header>
 
-      <div className="mt-5 grid gap-6 min-[1120px]:grid-cols-[384px_minmax(0,1fr)] min-[1120px]:items-start min-[1120px]:gap-[18px]">
+      <div className="mt-3.5 grid gap-6 max-md:gap-4 md:mt-5 min-[1120px]:grid-cols-[384px_minmax(0,1fr)] min-[1120px]:items-start min-[1120px]:gap-[18px]">
         {/* ---------- Create an image ---------- */}
         <form
+          id="studio-form"
           aria-label="Create an image"
           onSubmit={(e) => {
             e.preventDefault();
             generate();
           }}
-          className={`${PANEL} overflow-hidden`}
+          className={`${PANEL} min-w-0 overflow-hidden max-md:overflow-visible max-md:rounded-none max-md:border-0 max-md:bg-transparent`}
         >
-          <div className="leo-studio relative h-[93px] overflow-hidden px-[21px] pt-[18px] text-white">
+          <div className="leo-studio relative h-24 overflow-hidden rounded-[28px] px-[18px] pt-[22px] text-white md:h-[93px] md:rounded-none md:px-[21px] md:pt-[18px]">
             <Waves />
-            <h2 className="relative text-2xl font-semibold leading-8">Create an image</h2>
-            <p className="relative text-base leading-6">Describe it and pick a look</p>
+            <h2 className="relative text-2xl font-semibold leading-[30px] md:leading-8">Create an image</h2>
+            <p className="relative text-base leading-6">
+              <span className="md:hidden">Describe it, or start from a photo</span>
+              <span className="max-md:hidden">Describe it and pick a look</span>
+            </p>
           </div>
 
-          <div className="px-[19px] pb-[18px] pt-[17px]">
+          <div className="pt-[17px] md:px-[19px] md:pb-[18px]">
             <label htmlFor="studio-prompt" className={LABEL}>
               Prompt
             </label>
@@ -212,10 +284,10 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({ messages, isLoading, u
                 addPhotos(e.clipboardData.files);
               }}
               placeholder="Describe the image you want…"
-              className="block h-[142px] w-full resize-none rounded-[18px] border border-leo-line bg-leo-side px-[15px] py-3.5 text-base leading-[23px] text-leo-text outline-none transition-colors placeholder:text-leo-dim focus:border-leo-dim"
+              className="block h-32 w-full resize-none rounded-[20px] border border-leo-line bg-leo-card md:h-[142px] md:rounded-[18px] md:bg-leo-side px-[15px] py-3.5 text-base leading-[23px] text-leo-text outline-none transition-colors placeholder:text-leo-dim focus:border-leo-dim"
             />
 
-            <div className={`${LABEL} mt-5`} id="studio-photo">
+            <div className={`${LABEL} mt-5 max-md:hidden`} id="studio-photo">
               Reference photo <span className="font-normal text-leo-dim">(optional)</span>
             </div>
             <div
@@ -226,7 +298,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({ messages, isLoading, u
                 e.preventDefault();
                 addPhotos(e.dataTransfer.files);
               }}
-              className="flex flex-wrap gap-2"
+              className="flex flex-wrap gap-2 max-md:mt-2"
             >
               {photos.map((photo) => (
                 <div key={photo.localId} className="flex h-16 min-w-0 flex-[1_1_70%] items-center gap-2.5 rounded-2xl border border-leo-line bg-leo-side pl-2 pr-1.5">
@@ -247,10 +319,15 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({ messages, isLoading, u
                   type="button"
                   onClick={() => fileRef.current?.click()}
                   aria-label={photos.length ? 'Add another photo' : undefined}
-                  className={`flex items-center justify-center gap-2.5 rounded-2xl border border-dashed border-leo-text/25 text-sm font-medium text-leo-text/80 transition-colors hover:border-leo-text/50 hover:bg-leo-text/5 ${FOCUS} ${photos.length ? 'h-16 min-w-16 flex-1' : 'h-[62px] w-full'}`}
+                  className={`flex items-center justify-center gap-2.5 rounded-2xl border border-dashed border-leo-text/25 text-sm font-medium text-leo-text/80 transition-colors hover:border-leo-text/50 hover:bg-leo-text/5 ${FOCUS} ${photos.length ? 'h-16 min-w-16 flex-1' : 'h-[52px] w-full md:h-[62px]'}`}
                 >
                   <Plus className="h-4 w-4" />
-                  {!photos.length && 'Add a photo to edit or copy its look'}
+                  {!photos.length && (
+                    <>
+                      <span className="md:hidden">Add a reference photo</span>
+                      <span className="max-md:hidden">Add a photo to edit or copy its look</span>
+                    </>
+                  )}
                 </button>
               )}
               <input
@@ -267,9 +344,9 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({ messages, isLoading, u
             </div>
             {photoError && <p role="alert" className="mt-1.5 text-xs leading-4 text-rose-600 dark:text-rose-400">{photoError}</p>}
 
-            <Choices label="Size" className="grid grid-cols-4 gap-1.5">
+            <Choices label="Size" className="grid grid-cols-4 gap-2 md:gap-1.5">
               {SIZES.map((s) => (
-                <Choice key={s.value} checked={size === s.value} onSelect={() => setSize(s.value)} className={`h-[60px] flex-col gap-1 rounded-[14px] border text-[13px] ${size === s.value ? SELECTED : UNSELECTED}`}>
+                <Choice key={s.value} checked={size === s.value} onSelect={() => setSize(s.value)} className={`h-[58px] flex-col gap-1 rounded-2xl border text-[13px] max-md:text-sm md:h-[60px] md:rounded-[14px] ${size === s.value ? SELECTED : UNSELECTED}`}>
                   <span className={`rounded-[3px] border-[1.5px] border-current ${s.icon}`} aria-hidden="true" />
                   {s.value}
                 </Choice>
@@ -279,7 +356,7 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({ messages, isLoading, u
 
             <Choices label="How many" className="grid grid-cols-2 gap-1 rounded-2xl bg-leo-side p-1">
               {COUNTS.map((n) => (
-                <Choice key={n} checked={count === n} onSelect={() => setCount(n)} className={`h-10 rounded-xl text-sm ${count === n ? 'bg-leo-text text-leo-bg' : 'text-leo-muted hover:bg-leo-text/5 hover:text-leo-text'}`}>
+                <Choice key={n} checked={count === n} onSelect={() => setCount(n)} className={`h-10 rounded-xl text-sm max-md:font-semibold ${count === n ? 'bg-leo-text text-leo-bg' : 'text-leo-muted hover:bg-leo-text/5 hover:text-leo-text'}`}>
                   {n}
                 </Choice>
               ))}
@@ -288,73 +365,60 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({ messages, isLoading, u
 
             <Choices
               label="Style"
-              className="grid grid-cols-3 gap-[5px]"
+              listRef={stylesRef}
+              // Phones: a row to swipe
+              className="leo-swipe gap-2 max-md:-mx-4 max-md:-mb-1 max-md:mt-1 max-md:flex max-md:overflow-x-auto max-md:px-4 max-md:py-1 sm:max-md:-mx-6 sm:max-md:px-6 md:grid md:grid-cols-3 md:gap-[5px]"
               action={
-                <button type="button" onClick={() => setShowAllStyles(!showAllStyles)} aria-expanded={showAllStyles} className={`-my-2 rounded-md py-2 text-sm font-semibold leading-5 text-leo-link hover:underline ${FOCUS}`}>
-                  {showAllStyles ? 'Show fewer styles' : 'See all styles →'}
+                <button type="button" ref={allStylesRef} onClick={() => setIsChoosingStyle(true)} aria-haspopup="dialog" className={`-my-2 rounded-md py-2 text-sm font-semibold leading-5 text-leo-link hover:underline ${FOCUS}`}>
+                  See all styles →
                 </button>
               }
             >
               {/* The picked style always stays in view */}
-              {[...STYLES, ...MORE_STYLES.filter((s) => showAllStyles || s.value === style)].map((s) => {
-                const Icon = STYLE_ICONS[s.value];
-                return (
-                  <Choice
-                    key={s.value}
-                    checked={style === s.value}
-                    onSelect={() => setStyle(s.value)}
-                    className={`group min-w-0 flex-col items-stretch! justify-start! overflow-hidden rounded-2xl border p-1 text-left text-xs ${style === s.value ? SELECTED : 'border-leo-line bg-leo-side text-leo-text/80 hover:border-leo-dim'}`}
-                  >
-                    <span className="block h-[58px] overflow-hidden rounded-xl">
-                      {s.image ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={s.image} alt="" className={`h-full w-full object-cover transition-transform duration-300 group-hover:scale-105 ${s.imageClass ?? ''}`} />
-                      ) : (
-                        <span className="leo-studio flex h-full w-full items-center justify-center text-white">{Icon && <Icon className="h-5 w-5" />}</span>
-                      )}
-                    </span>
-                    <span className="truncate px-1 pb-[3px] pt-[5px] leading-[18px]">{s.label}</span>
-                  </Choice>
-                );
-              })}
+              {[...STYLES, ...MORE_STYLES.filter((s) => s.value === style)].map((s) => (
+                <Choice key={s.value} checked={style === s.value} onSelect={() => setStyle(s.value)} className={`group min-w-0 flex-col items-stretch! justify-start! overflow-hidden rounded-2xl border p-1 text-left text-xs max-md:w-[104px] max-md:shrink-0 ${style === s.value ? SELECTED : 'border-leo-line bg-leo-side text-leo-text/80 hover:border-leo-dim'}`}>
+                  <span className="block h-16 shrink-0 overflow-hidden rounded-xl md:h-[58px]">
+                    <StylePicture choice={s} />
+                  </span>
+                  <span className="truncate px-1 pb-[3px] pt-[5px] leading-[18px] max-md:pb-0 max-md:pt-[3px]">{s.label}</span>
+                </Choice>
+              ))}
             </Choices>
 
             <button
               type="submit"
               disabled={isBlocked}
-              className={`leo-gradient mt-[17px] flex h-[52px] w-full items-center justify-center gap-2.5 rounded-[18px] text-base font-bold text-white transition enabled:hover:brightness-110 enabled:active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-70 dark:bg-white dark:bg-none! dark:text-[#14121a] dark:enabled:hover:bg-[#ece8f4] dark:enabled:hover:brightness-100 ${FOCUS}`}
+              className={`${GENERATE} mt-[17px] hidden md:flex`}
             >
               {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkle className="h-4 w-4" />}
               {isLoading ? 'Creating…' : 'Generate 1 image'}
             </button>
-            {allowance.length > 0 && <p className="mt-2.5 text-center text-xs leading-4 text-leo-dim">{allowance.join(' · ')}</p>}
+            {allowance.length > 0 && <p className="mt-2.5 text-center text-xs leading-4 text-leo-dim max-md:hidden">{allowance.join(' · ')}</p>}
           </div>
         </form>
 
         {/* ---------- Results ---------- */}
         <div className="min-w-0">
-          <Results
-            sectionRef={resultsRef}
-            messages={messages}
-            isLoading={isLoading}
-            requested={requested}
-            videosLeft={usage?.videos && usage.videos.limit > 0 ? usage.videos.remaining : undefined}
-            onEdit={(wish, image) => {
-              setRequested(1);
-              // Keeps the shape of the picture it starts from
-              const aspectRatio = messages.findLast((m) => m.imageOptions?.aspectRatio)?.imageOptions?.aspectRatio as StudioImageOptions['aspectRatio'];
-              onEdit(wish, { imageOptions: aspectRatio ? { aspectRatio } : {}, attachments: [image] });
-              showResults();
-            }}
-            onAnimate={onAnimate}
-            onSuggestion={fillPrompt}
-            onRegenerate={onRegenerate}
-            onStop={onStop}
-            onOpenChat={onOpenChat}
-          />
+          {/* Phones, editing the prompt of a finished picture: the form as it was before that picture */}
+          {!hasPhoneResult && (
+            <Results
+              sectionRef={resultsRef}
+              messages={messages}
+              isLoading={isLoading}
+              requested={requested}
+              videosLeft={videosLeft}
+              onEdit={editImage}
+              onAnimate={onAnimate}
+              onSuggestion={fillPrompt}
+              onRegenerate={onRegenerate}
+              onStop={onStop}
+              onOpenChat={onOpenChat}
+            />
+          )}
 
-          {messages.length === 0 && (
+          {(messages.length === 0 || hasPhoneResult) && (
             <Ideas
+              isMobile={isMobile}
               onPick={(idea) => {
                 setStyle(idea.style);
                 fillPrompt(idea.prompt);
@@ -362,10 +426,32 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({ messages, isLoading, u
             />
           )}
 
-          <Earlier refreshKey={isLoading} hide={messages.flatMap((m) => m.attachments ?? []).map((a) => a.id)} />
+          {/* Phones: the page ends with the ideas until a picture is asked for */}
+          {(!isMobile || (messages.length > 0 && !hasPhoneResult)) && <Earlier refreshKey={isLoading} hide={messages.flatMap((m) => m.attachments ?? []).map((a) => a.id)} />}
         </div>
       </div>
     </div>
+
+      {/* Phones: always in reach, below the part that scrolls */}
+      <div className="shrink-0 border-t border-leo-line bg-leo-bg px-4 pb-[max(24px,env(safe-area-inset-bottom))] pt-3 sm:px-6 md:hidden">
+        <button type="submit" form="studio-form" disabled={isBlocked} className={`${GENERATE} flex`}>
+          {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkle className="h-4 w-4" />}
+          {isLoading ? 'Creating…' : `Generate ${count} ${count === 1 ? 'image' : 'images'}`}
+        </button>
+      </div>
+    </div>
+
+    {isChoosingStyle && (
+      <StyleModal
+        value={style}
+        onUse={(picked) => {
+          setStyle(picked);
+          closeStyles();
+        }}
+        onClose={closeStyles}
+      />
+    )}
+    </>
   );
 };
 
@@ -373,22 +459,24 @@ const STRIP = 'leo-swipe -mx-4 mt-1.5 flex gap-2.5 overflow-x-auto px-4 py-1 sm:
 const TILE = `group aspect-[4/5] w-[108px] shrink-0 overflow-hidden rounded-[18px] bg-leo-card md:w-auto ${FOCUS}`;
 const TILE_IMAGE = 'h-full w-full object-cover transition-transform duration-300 group-hover:scale-105';
 
-// Styles that have no sample picture
-const STYLE_ICONS: Partial<Record<StudioStyle, LucideIcon>> = { illustration: Brush, '3d': Box, minimal: Circle, poster: Type, logo: PenTool, auto: WandSparkles };
-
 /** "Need an idea?": pictures by category; one fills in its prompt and style. */
-const Ideas: React.FC<{ onPick: (idea: Idea) => void }> = ({ onPick }) => {
+const Ideas: React.FC<{ isMobile: boolean; onPick: (idea: Idea) => void }> = ({ isMobile, onPick }) => {
   const [filter, setFilter] = useState<IdeaFilter>('All');
   const [showMore, setShowMore] = useState(false);
   const matches = (idea: Idea) => filter === 'All' || idea.category === filter;
-  const more = MORE_IDEAS.filter(matches);
-  const shown = [...IDEAS.filter(matches), ...(showMore ? more : [])];
+  const phoneFirst = PHONE_IDEAS.flatMap((title) => IDEAS.find((idea) => idea.title === title) ?? []);
+  const onPhone = [...phoneFirst, ...IDEAS.filter((idea) => !phoneFirst.includes(idea)), ...MORE_IDEAS].filter(matches);
+  const first = isMobile ? onPhone.slice(0, PHONE_IDEAS.length) : IDEAS.filter(matches);
+  const more = isMobile ? onPhone.slice(PHONE_IDEAS.length) : MORE_IDEAS.filter(matches);
+  const shown = [...first, ...(showMore ? more : [])];
   return (
-    <section aria-labelledby="studio-ideas" className="@container mt-[27px]">
-      <h2 id="studio-ideas" className="text-xl font-semibold leading-6 text-leo-text">
+    <section aria-labelledby="studio-ideas" className="@container md:mt-[27px]">
+      <h2 id="studio-ideas" className="text-base font-semibold leading-6 text-leo-text md:text-xl md:leading-6">
         Need an idea?
       </h2>
-      <p className="mt-0.5 text-base leading-[22px] text-leo-dim">Tap one to use its prompt and style. New ideas are added by the Leogix team.</p>
+      <p className="mt-0.5 text-sm leading-[22px] text-leo-dim md:text-base md:leading-[22px]">
+        Tap one to use its prompt and style.<span className="max-md:hidden"> New ideas are added by the Leogix team.</span>
+      </p>
       <div role="group" aria-label="Filter ideas" className="leo-swipe -mx-4 mt-2 flex gap-1 overflow-x-auto px-4 py-0.5 sm:-mx-6 sm:px-6 md:mx-0 md:flex-wrap md:px-0">
         {IDEA_FILTERS.map((name) => (
           <button
@@ -396,23 +484,23 @@ const Ideas: React.FC<{ onPick: (idea: Idea) => void }> = ({ onPick }) => {
             type="button"
             onClick={() => setFilter(name)}
             aria-pressed={filter === name}
-            className={`h-[38px] shrink-0 whitespace-nowrap rounded-full border px-[15px] text-sm font-medium transition active:scale-[0.97] ${FOCUS} ${filter === name ? SELECTED : UNSELECTED}`}
+            className={`h-10 shrink-0 whitespace-nowrap rounded-full md:h-[38px] border px-[15px] text-sm font-medium transition active:scale-[0.97] ${FOCUS} ${filter === name ? SELECTED : UNSELECTED}`}
           >
             {name}
           </button>
         ))}
       </div>
-      <div className="mt-[11px] grid grid-cols-3 gap-2.5 @[600px]:grid-cols-6">
+      <div className="mt-3.5 grid grid-cols-2 gap-2.5 md:mt-[11px] md:grid-cols-3 md:@[600px]:grid-cols-6">
         {shown.map((idea) => (
           <button key={idea.title} type="button" onClick={() => onPick(idea)} aria-label={`${idea.title}: use this idea`} className={`group relative aspect-[4/5] overflow-hidden rounded-[18px] bg-leo-card text-left ${FOCUS}`}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={idea.image} alt="" loading="lazy" className={`${TILE_IMAGE} ${idea.imageClass ?? ''}`} />
-            <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-2 pb-2 pt-8 text-xs font-medium leading-[15px] text-white">{idea.title}</span>
+            <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-2.5 pb-2.5 pt-8 text-[13px] font-medium leading-[17px] text-white md:px-2 md:pb-2 md:text-xs md:leading-[15px]">{idea.title}</span>
           </button>
         ))}
       </div>
       {more.length > 0 && (
-        <button type="button" onClick={() => setShowMore(!showMore)} aria-expanded={showMore} className={`mx-auto mt-4 flex h-[46px] items-center rounded-2xl border border-leo-line bg-leo-card px-5 text-sm font-medium text-leo-text transition hover:border-leo-dim hover:bg-leo-text/5 active:scale-[0.98] ${FOCUS}`}>
+        <button type="button" onClick={() => setShowMore(!showMore)} aria-expanded={showMore} className={`mx-auto mt-4 flex h-12 items-center rounded-2xl border max-md:w-full max-md:justify-center md:h-[46px] border-leo-line bg-leo-card px-5 text-sm font-medium text-leo-text transition hover:border-leo-dim hover:bg-leo-text/5 active:scale-[0.98] ${FOCUS}`}>
           {showMore ? 'Show fewer ideas' : 'Show more ideas'}
         </button>
       )}
@@ -420,8 +508,8 @@ const Ideas: React.FC<{ onPick: (idea: Idea) => void }> = ({ onPick }) => {
   );
 };
 
-const PlanPill: React.FC<{ isPro: boolean; onUpgrade?: () => void }> = ({ isPro, onUpgrade }) => {
-  const look = 'flex h-10 shrink-0 items-center whitespace-nowrap rounded-full border border-leo-line bg-leo-card px-[15px] text-sm font-medium text-leo-text/80';
+export const PlanPill: React.FC<{ isPro: boolean; onUpgrade?: () => void }> = ({ isPro, onUpgrade }) => {
+  const look = 'flex h-9 shrink-0 items-center whitespace-nowrap rounded-full border border-leo-line bg-leo-card px-[13px] text-xs font-medium text-leo-text/80 md:h-10 md:px-[15px] md:text-sm';
   if (isPro) return <span className={look}>Pro plan</span>;
   if (!onUpgrade) return <span className={look}>Free plan</span>;
   return (
@@ -432,45 +520,25 @@ const PlanPill: React.FC<{ isPro: boolean; onUpgrade?: () => void }> = ({ isPro,
 };
 
 /** One setting of the form: its label and its choices (arrow keys move between them). */
-const Choices: React.FC<{ label: string; className: string; action?: React.ReactNode; children: React.ReactNode }> = ({ label, className, action, children }) => (
-  <div className="mt-[17px]">
+export const Choices: React.FC<{ label: string; className: string; action?: React.ReactNode; listRef?: React.Ref<HTMLDivElement>; children: React.ReactNode }> = ({ label, className, action, listRef, children }) => (
+  <div className={`mt-[17px] ${action ? 'max-md:mt-[25px]' : ''}`}>
     <div className="flex items-start justify-between">
       <div className={LABEL}>{label}</div>
       {action}
     </div>
     <div
+      ref={listRef}
       role="radiogroup"
       aria-label={label}
       className={className}
-      onKeyDown={(e) => {
-        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-        if (!step) return;
-        e.preventDefault();
-        const all = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role=radio]'));
-        const next = all[(all.indexOf(document.activeElement as HTMLButtonElement) + step + all.length) % all.length];
-        next.focus();
-        next.click();
-      }}
+      onKeyDown={moveChoice}
     >
       {children}
     </div>
   </div>
 );
 
-const Choice: React.FC<{ checked: boolean; onSelect: () => void; className: string; children: React.ReactNode }> = ({ checked, onSelect, className, children }) => (
-  <button
-    type="button"
-    role="radio"
-    aria-checked={checked}
-    tabIndex={checked ? 0 : -1}
-    onClick={onSelect}
-    className={`flex items-center justify-center font-medium transition active:scale-[0.97] ${FOCUS} ${className}`}
-  >
-    {children}
-  </button>
-);
-
-const Waves: React.FC = () => (
+export const Waves: React.FC = () => (
   <svg viewBox="0 0 380 95" preserveAspectRatio="none" className="leo-waves absolute inset-y-0 left-0 h-full w-[104%]" fill="none" stroke="#fff" aria-hidden="true">
     <ellipse cx="265" cy="-6" rx="86" ry="26" fill="#fff" fillOpacity="0.28" stroke="none" />
     <path d="M0 62 C60 50 120 52 190 56 S320 52 395 56 V95 H0Z" fill="#fff" fillOpacity="0.07" stroke="none" />
@@ -516,14 +584,13 @@ const Results: React.FC<ResultsProps> = ({ sectionRef, messages, isLoading, requ
   const request = messages.findLast((m) => m.role === 'user');
   const last = messages[messages.length - 1];
   const reply = last?.role === 'assistant' ? last : undefined;
-  // Every picture of this chat: the first one, its variations and its edits
-  const made = messages.flatMap((m) => (m.role === 'assistant' ? (m.attachments ?? []) : [])).filter((a) => a.mimeType.startsWith('image/'));
+  const made = finishedImages(messages);
   const isCreating = isLoading && !reply?.attachments?.length;
   const image = isCreating ? undefined : ((picked?.at === messages.length && made.find((a) => a.id === picked.id)) || reply?.attachments?.[0]);
   const text = reply?.content.replace(/^⚠️\s*/, '').trim();
   const canUse = !!image && !isLoading;
   // What the shown picture was asked for with (an older one can be picked)
-  const shownFor = image ? (messages.slice(0, messages.findIndex((m) => m.role === 'assistant' && m.attachments?.some((a) => a.id === image.id))).findLast((m) => m.role === 'user') ?? request) : request;
+  const shownFor = image ? (requestOf(messages, image) ?? request) : request;
 
   const title = isCreating ? 'Creating…' : image ? 'Your results' : reply?.isError ? "That didn't work" : request ? 'No image this time' : 'Ready when you are';
   const panel = `${PANEL} relative flex min-h-[420px] flex-col items-center justify-center overflow-hidden p-4 md:min-h-[544px]`;
@@ -533,7 +600,8 @@ const Results: React.FC<ResultsProps> = ({ sectionRef, messages, isLoading, requ
 
   if (!request) {
     return (
-      <section ref={sectionRef} aria-label="Results" className="scroll-mt-4">
+      // Phones: the ideas come right after the form
+      <section ref={sectionRef} aria-label="Results" className="scroll-mt-4 max-md:hidden">
         <h2 className="text-xl font-semibold leading-6 text-leo-text">{title}</h2>
         <p className="mt-0.5 text-[13px] leading-[18px] text-leo-dim">Nothing yet. Your results show up here.</p>
         <div className={`${panel} mt-3.5`}>
@@ -571,7 +639,7 @@ const Results: React.FC<ResultsProps> = ({ sectionRef, messages, isLoading, requ
   const apply = () => {
     const wish = words.trim();
     if (!image || isLoading) return;
-    if (isAnimating) return onAnimate(wish || 'Bring this picture to life with gentle, natural movement', image);
+    if (isAnimating) return onAnimate(wish || DEFAULT_MOVEMENT, image);
     if (!wish) return wordsRef.current?.focus();
     setWords('');
     edit(wish);
@@ -580,15 +648,7 @@ const Results: React.FC<ResultsProps> = ({ sectionRef, messages, isLoading, requ
   const share = async () => {
     if (!image) return;
     setNotice(null);
-    try {
-      if (!navigator.share) throw new Error('not supported');
-      const blob = await imageBlob(image.id);
-      const file = new File([blob], image.name, { type: blob.type || image.mimeType });
-      if (navigator.canShare && !navigator.canShare({ files: [file] })) throw new Error('files not shareable');
-      await navigator.share({ files: [file], title: image.name });
-    } catch (err) {
-      if ((err as Error)?.name !== 'AbortError') setNotice("This browser couldn't share the image. Download it instead.");
-    }
+    setNotice(await shareImage(image));
   };
 
   const downloadAll = () => {
@@ -604,12 +664,11 @@ const Results: React.FC<ResultsProps> = ({ sectionRef, messages, isLoading, requ
   };
 
   return (
-    <section ref={sectionRef} aria-label="Results" className="scroll-mt-4">
+    <section ref={sectionRef} aria-label="Results" className="scroll-mt-4 max-md:mt-2">
       <h2 className="text-xl font-semibold leading-6 text-leo-text" aria-live="polite">
         {title}
       </h2>
-      {/* The words a style adds to the prompt are left out */}
-      <p className="mt-1 line-clamp-2 text-base leading-[19px] text-leo-dim">{(shownFor ?? request).content.replace(/(^|\n\n)Style: .*$/, '') || 'From your photo'}</p>
+      <p className="mt-1 line-clamp-2 text-base leading-[19px] text-leo-dim">{writtenPrompt(shownFor ?? request)}</p>
       <div className="mt-2.5 flex flex-wrap gap-1.5">
         <button type="button" onClick={() => { setPicked(null); setNotice(null); onRegenerate(); }} disabled={isLoading} className={TOP_BUTTON}>
           <RotateCw className="h-3.5 w-3.5" />
@@ -694,7 +753,7 @@ const Results: React.FC<ResultsProps> = ({ sectionRef, messages, isLoading, requ
       {(isCreating || made.length > 0) && (
         <div className={`transition-opacity ${canUse ? '' : 'opacity-35'}`}>
           <div role="group" aria-label="Image actions" className={`flex flex-wrap gap-x-1.5 ${isCreating ? 'mt-5 gap-y-1.5' : 'mt-3.5 gap-y-[11px]'}`}>
-            <button type="button" disabled={!canUse} onClick={() => edit('Make a variation of this picture: same subject and style, with a different composition and details')} className={`${TOOL} ${pad} ${TOOL_PLAIN}`}>
+            <button type="button" disabled={!canUse} onClick={() => edit(VARIATION)} className={`${TOOL} ${pad} ${TOOL_PLAIN}`}>
               <LayoutTemplate className="h-3.5 w-3.5" />
               Variations
             </button>
@@ -712,11 +771,11 @@ const Results: React.FC<ResultsProps> = ({ sectionRef, messages, isLoading, requ
               <Video className="h-4 w-4" />
               Animate into video
             </button>
-            <button type="button" disabled={!canUse} onClick={() => setNotice("Upscaling isn't available yet.")} className={`${TOOL} ${pad} ${TOOL_PLAIN}`}>
+            <button type="button" disabled={!canUse} onClick={() => setNotice(NO_UPSCALE)} className={`${TOOL} ${pad} ${TOOL_PLAIN}`}>
               <Maximize2 className="h-3.5 w-3.5" />
               Upscale
             </button>
-            <button type="button" disabled={!canUse} onClick={() => edit('Remove the background from this picture')} className={`${TOOL} ${pad} ${TOOL_PLAIN}`}>
+            <button type="button" disabled={!canUse} onClick={() => edit(REMOVE_BACKGROUND)} className={`${TOOL} ${pad} ${TOOL_PLAIN}`}>
               <SquareSlash className="h-3.5 w-3.5" />
               Remove background
             </button>

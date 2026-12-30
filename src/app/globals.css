@@ -217,6 +217,7 @@ pre, code {
 .leo-fade { animation: leo-fade 0.2s ease-out both; }
 /* Image studio: the form's banner, and the bar shown while a picture is made */
 .leo-studio { background: linear-gradient(100deg, #8b3a4d 0%, #7b2f5f 27%, #6d3a92 50%, #6246b4 68%, #4470d4 100%); }
+.leo-making { background: radial-gradient(40% 60% at 42% 12%, #4a2a20 0%, transparent 100%), radial-gradient(70% 60% at 62% 100%, #55341f 0%, transparent 100%), radial-gradient(50% 60% at 78% 10%, #12201b 0%, transparent 100%), #0b0a0e; }
 .leo-progress { animation: leo-progress 1.6s ease-in-out infinite alternate; }
 @keyframes leo-progress { to { transform: translateX(150%); } }
 @keyframes leo-fade { from { opacity: 0; } }

@@ -8,8 +8,7 @@ import type { ComposerMode } from './home/homeContent';
 import { AccountMenu, CREATE } from './Sidebar';
 
 interface MobileNavProps {
-  // null: a page that has no tab of its own (the image studio)
-  active: 'home' | 'explore' | 'library' | null;
+  active: 'home' | 'explore' | 'library';
   onHome: () => void;
   onExplore: () => void;
   onCreate: (mode: ComposerMode) => void;

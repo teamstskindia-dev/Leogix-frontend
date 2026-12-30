@@ -33,8 +33,8 @@ The studio (`/?view=image`) sends its pictures through the existing `POST /ai/ch
 | --- | --- | --- |
 | How many (1 to 4) | Can be picked. Above 1, a note says one image is made; no count is sent | A `count` in `ImageOptionsDto`, several images per request, and the daily allowance reduced by that number |
 | Size 4:5 | Sends 3:4, the closest accepted shape, and says so | `4:5` in `ImageOptionsDto.aspectRatio` and in the image models' settings |
-| Styles Cinematic, Portrait, Studio product, Black & white, Vintage, 3D, Minimal | Added to the prompt in words, together with the closest accepted style (`photo`, or `illustration` for 3D) | A value for each in `ImageOptionsDto.style`, with models and prompts |
-| See all styles | Opens a fixed list in `studioContent.ts`: Illustration, 3D, Minimal, Text / Poster, Logo and Leo decides | Optional: a style list with sample pictures, managed by the team |
+| Styles Cinematic, Portrait, Studio product, Black & white, Vintage, Film grain, Neon, Food shot, Moody (closest accepted style: `photo`), Clay, Watercolor, Comic, Pastel (closest: `illustration`), Minimal (none) | Added to the prompt in words, together with the closest accepted style. Only Photo and Illustration are styles image creation knows itself. Its `text` and `logo` styles are not offered in the studio, as they aren't in the design | A value for each in `ImageOptionsDto.style`, with models and prompts |
+| See all styles | Opens "Choose a style" with a fixed list in `studioContent.ts`: the 16 styles of the design. Search and filters run in the browser. The sample pictures are those of the design, not made in each style | Optional: a style list with sample pictures and categories, managed by the team |
 | Leaving while a picture is made | The request is stopped, so the page asks to stay open | Finish the picture in the background and save it, as videos do |
 | Creating: number of placeholders | Follows the number picked, with a note that one image is made | As in How many |
 | "You can leave this page; we'll keep it in your Library" (in the design) | Replaced with "Keep this page open until it's ready", because leaving stops the picture and nothing is saved | As in Leaving while a picture is made |
@@ -46,3 +46,37 @@ The studio (`/?view=image`) sends its pictures through the existing `POST /ai/ch
 | Progress bar | Moves without a percentage | A progress value in the stream |
 | Need an idea: gallery, categories, Show more ideas | A fixed list in `src/components/studio/studioContent.ts` (18 ideas, 6 more behind the button), filtered in the browser. New ideas need a code change | A curated feed with picture, title, category, style and prompt, with paging, and an admin page where the team adds ideas |
 | Notifications bell | Says notifications aren't available yet | As in the first table |
+
+### Image studio on phones
+
+The phone layout uses the same state, uploads and request as the desktop one. It adds no backend needs beyond the table above.
+
+| UI element | What it does today | Backend needed |
+| --- | --- | --- |
+| Generate button ("Generate 4 images") | Shows the number picked, as in the design. One image is made, and the note under How many says so | As in How many |
+| Need an idea | Shows the 8 ideas of the phone design first (`PHONE_IDEAS` in `studioContent.ts`), the others behind Show more ideas | As in Need an idea |
+| Images left today, Your earlier images | Left out of the first phone screen (they aren't in the design). Earlier images show once a picture is asked for, and in the library | None |
+| Finished picture: "Option 1 of 4" and the small pictures | Count and show every picture of the chat, as on larger screens. One request makes one picture, so it starts at "Option 1 of 1" and grows with Variations, Remove background and Refine | As in How many |
+| Upscale | Says it isn't available yet | As in Upscale above |
+| Regenerate, Download all, Open chat, Leo's comment | Not on the finished picture's phone screen (they aren't in the design). The chat is still in Recent | None |
+
+## Video studio
+
+The studio (`/?view=video`) sends its videos through the existing `POST /ai/chat/stream` in video mode, uploads the start frame through the existing uploads, and reads earlier videos from the library. Each video is its own chat. Prompt, start frame, size, sound and the camera moves Static, Slow push in (`dolly`), Pan and Orbit use settings that exist today.
+
+| UI element | What it does today | Backend needed |
+| --- | --- | --- |
+| End frame | A picture can be added, previewed, swapped and removed. It stays in the browser: it is not uploaded or sent, and a note says it isn't used yet | As in End frame in the first table |
+| Length 10 sec | Adds "Length: 10 seconds" to the prompt, which video creation reads. A length written in the prompt itself is read first. Pro only: on Free a note says the video will be 5 seconds | `videoOptions.duration` in `VideoOptionsDto`, checked against the plan and the model |
+| Camera: Handheld | Adds "Camera: handheld" to the prompt | `handheld` in `VideoOptionsDto.camera` |
+| Suggestion "slow aerial shot" | Picks Slow push in, as the design has no aerial move. "Aerial" stays in the prompt | None (`drone` exists, but isn't in the design) |
+| Need an idea: gallery, categories, Show more ideas | A fixed list in `src/components/studio/videoContent.ts` (16 ideas of the design, 4 more behind the button). Still pictures; the durations are labels and don't change the length | A curated feed with clip, title, category, duration, camera move and prompt, and an admin page where the team adds ideas |
+| Progress bar | Moves without a percentage | A progress value in the stream |
+| Notify me, "we'll let you know when it's ready" | The button says notifications aren't available yet, and where the video will be. Nothing is sent when it is ready | As in Notifications bell in the first table, plus a message (in the app, by email or by push) when a video is finished |
+| "You can leave this page" | Works: the video is finished on the server and saved in its chat. In the first seconds, while Leo still plans it, a reopened chat doesn't show yet that a video is being made | Optional: save the "being made" reply before the plan starts |
+| Keep browsing | Hides the message over the preview. The video goes on being made, and a small "Creating…" button brings the message back | None |
+| Extend 5 sec, Variations, Make vertical, Change it in words | Sent as messages in the video's chat, where Leo already continues, remakes, crops or edits his last video. Each uses the daily video allowance. Extend makes a new 5-second part that starts from the last frame; it isn't joined to the first one | Optional: a request of their own, and joining the parts into one file |
+| Trim | The end can be cut at a whole second: sent as a message in the video's chat, where Leo cuts his last video ("keep only its first 3 seconds") and gives a new one. The start handle can be moved and the kept part played, but a cut start can't be applied, and a note says so. The pictures in the timeline are read from the video in the browser | A trim request with a start and an end, in parts of a second |
+| Regenerate on a finished video | Sent as a new message in the same chat, so the current video stays until the new one is there (`regenerate: true` deletes the old reply and its video at once). A video that is itself a change gets another take of the video, because the same change would be made twice. "Try again" after a failure still uses `regenerate: true` | Delete the old reply only once the new one is made |
+| Your recent videos: duration | Read by the browser from each video file | Optional: the duration in `GET /uploads/library`, and a thumbnail picture |
+| Phones | Same state and request. The design has no phone screen for it, so it follows the image studio's: Generate at the bottom, and the empty results panel left out | None |

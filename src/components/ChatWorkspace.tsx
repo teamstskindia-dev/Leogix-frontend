@@ -618,6 +618,7 @@ interface ChatWorkspaceProps {
   inputPlaceholder?: string;
   // What the sidebar or the search box asked the home screen to show
   homeRequest?: HomeRequest | null;
+  onOpenVideoStudio: () => void;
   // Phones: the top of the home screen; and whether its Trending part is the one in view
   homeHeader?: React.ReactNode;
   onExploring?: (exploring: boolean) => void;
@@ -645,6 +646,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   emptyState,
   inputPlaceholder,
   homeRequest,
+  onOpenVideoStudio,
   homeHeader,
   onExploring,
 }) => {
@@ -1463,7 +1465,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
           ) : messages.length === 0 && emptyState ? (
             emptyState
           ) : messages.length === 0 ? (
-            <HomeView composer={homeComposer} onPreset={applyPreset} onComposerVisible={setIsHomeComposerVisible} trendingRef={trendingRef} header={homeHeader} onExploring={onExploring} />
+            <HomeView composer={homeComposer} onPreset={applyPreset} onOpenVideoStudio={onOpenVideoStudio} onComposerVisible={setIsHomeComposerVisible} trendingRef={trendingRef} header={homeHeader} onExploring={onExploring} />
           ) : (
             /* Active Conversation Messages */
             <div ref={contentRef} className="max-w-3xl mx-auto space-y-6">

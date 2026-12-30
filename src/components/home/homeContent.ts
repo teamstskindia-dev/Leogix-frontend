@@ -82,7 +82,6 @@ export const START_CARDS: StartCard[] = [
   },
 ];
 
-export const VIDEO_STUDIO_PRESET: Preset = { mode: 'video', prompt: '' };
 export const NOTES_PDF_PRESET: Preset = { mode: 'pdf', prompt: 'Make a clean, ready-to-share PDF from these notes:\n' };
 export const EDIT_PHOTO_PRESET: Preset = { mode: 'image', prompt: 'Change the background of this photo to ', pick: 'photo' };
 

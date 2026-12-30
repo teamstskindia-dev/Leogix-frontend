@@ -11,7 +11,6 @@ import {
   TRENDING_FILTERS,
   TRENDING_FILTERS_PHONE,
   TRENDING_PHONE,
-  VIDEO_STUDIO_PRESET,
   matchesFilter,
   type Preset,
   type TrendingFilter,
@@ -24,6 +23,7 @@ interface HomeViewProps {
   // The message box, shown in the hero
   composer: React.ReactNode;
   onPreset: (preset: Preset) => void;
+  onOpenVideoStudio: () => void;
   // The hero's message box scrolled out of (or back into) view
   onComposerVisible: (visible: boolean) => void;
   trendingRef: React.RefObject<HTMLElement | null>;
@@ -34,7 +34,7 @@ interface HomeViewProps {
 }
 
 /** The home screen: hero with the message box, starters, what's new and trending ideas. */
-export const HomeView: React.FC<HomeViewProps> = ({ composer, onPreset, onComposerVisible, trendingRef, header, onExploring }) => {
+export const HomeView: React.FC<HomeViewProps> = ({ composer, onPreset, onOpenVideoStudio, onComposerVisible, trendingRef, header, onExploring }) => {
   const composerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = composerRef.current;
@@ -111,7 +111,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ composer, onPreset, onCompos
             <p className="relative mt-3 text-[15px] leading-6 text-white/85 max-md:mt-[9px] max-md:text-sm max-md:leading-[19px] md:dark:mt-2 md:dark:text-white/75">Add a start and end frame and let Leo fill the scene between them.</p>
             <button
               type="button"
-              onClick={() => onPreset(VIDEO_STUDIO_PRESET)}
+              onClick={onOpenVideoStudio}
               className={`relative mt-7 h-10 max-md:mt-4 rounded-full bg-[#f4f1f8] px-[18px] text-sm font-semibold text-[#17141f] transition hover:scale-[1.04] hover:bg-white active:scale-95 ${FOCUS}`}
             >
               Try it

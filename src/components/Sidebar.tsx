@@ -59,7 +59,7 @@ interface SidebarProps {
   onCloseMobile?: () => void;
   // The home screen is open
   isHome?: boolean;
-  // The page of one kind of creation is open (the image studio)
+  // The page of one kind of creation is open (the image or video studio)
   activeCreate?: ComposerMode;
   // Home (mode null), or home with the message box set to one mode
   onOpenHome: (mode: ComposerMode | null) => void;
