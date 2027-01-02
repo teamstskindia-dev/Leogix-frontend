@@ -161,7 +161,7 @@ export const FinishedVideo: React.FC<FinishedVideoProps> = ({ video, onShape, on
         role="group"
         aria-label="Video player"
         style={{ '--shape': shape } as React.CSSProperties}
-        className={`group/player relative mt-3.5 w-full overflow-hidden bg-black ${isFull ? '' : 'aspect-video rounded-[28px] border border-leo-line max-md:aspect-(--shape) max-md:max-h-[65dvh] max-md:rounded-[22px]'}`}
+        className={`group/player relative mt-3.5 w-full overflow-hidden bg-black ${isFull ? '' : 'aspect-video rounded-[28px] border border-leo-line max-md:aspect-(--shape) max-md:max-h-[65dvh] max-md:rounded-[22px] max-md:border-0'}`}
       >
         <video
           ref={videoRef}
@@ -201,8 +201,8 @@ export const FinishedVideo: React.FC<FinishedVideoProps> = ({ video, onShape, on
             >
               {isPlaying ? <Pause className="h-5 w-5 fill-current" /> : <Play className="ml-0.5 h-5 w-5 fill-current" />}
             </button>
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/70 to-transparent pb-[5px] pl-[18px] pr-2.5 pt-12 text-white *:pointer-events-auto max-md:pl-3.5">
-              <span className="mr-2.5 shrink-0 text-[13px] font-medium tabular-nums leading-9">
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/70 to-transparent pb-[5px] pl-[18px] pr-2.5 pt-12 text-white *:pointer-events-auto max-md:pb-0 max-md:pl-3 max-md:pr-0.5">
+              <span className="mr-2.5 shrink-0 text-[13px] font-medium tabular-nums leading-9 max-md:text-xs">
                 {clock(time)} / {clock(duration)}
               </span>
               <span className="relative flex h-9 min-w-0 flex-1 items-center">
@@ -222,7 +222,7 @@ export const FinishedVideo: React.FC<FinishedVideoProps> = ({ video, onShape, on
                 />
                 <span className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 rounded-full bg-white opacity-0 transition-opacity peer-hover:opacity-100 peer-focus-visible:opacity-100 peer-focus-visible:ring-2 peer-focus-visible:ring-leo-link" style={{ left: `${played}%` }} aria-hidden="true" />
               </span>
-              <span className="group/volume ml-1.5 flex shrink-0 items-center">
+              <span className="group/volume ml-1.5 flex shrink-0 items-center max-md:hidden">
                 <input
                   type="range"
                   min={0}
@@ -310,7 +310,7 @@ const TrimTimeline: React.FC<TrimTimelineProps> = ({ id, duration, whole, start,
   };
 
   return (
-    <section aria-label="Trim" className="mt-4 rounded-[22px] border border-leo-line bg-leo-card px-3.5 pb-[13px] pt-3">
+    <section aria-label="Trim" className="mt-4 rounded-[22px] border border-leo-line bg-leo-card px-3.5 pb-[13px] pt-3 max-md:mt-[15px] max-md:px-3 max-md:pb-3 max-md:pt-2.5">
       <div className="flex items-center justify-between leading-5">
         <h3 className="text-sm font-semibold text-leo-text/80">Trim</h3>
         <p className="text-[13px] tabular-nums text-leo-dim">
@@ -319,8 +319,13 @@ const TrimTimeline: React.FC<TrimTimelineProps> = ({ id, duration, whole, start,
       </div>
       <div
         ref={stripRef}
-        onPointerDown={(e) => onSeek(secondsAt(e.clientX))}
-        className="relative mt-2 h-16 cursor-pointer select-none rounded-xl"
+        onPointerDown={(e) => {
+          onSeek(secondsAt(e.clientX));
+          // Fingers can slide along it, too
+          if (e.pointerType === 'touch') e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => e.pointerType === 'touch' && e.currentTarget.hasPointerCapture(e.pointerId) && onSeek(secondsAt(e.clientX))}
+        className="relative mt-2 h-16 cursor-pointer select-none rounded-xl max-md:mt-[5px] max-md:h-12 max-md:touch-pan-y"
       >
         <div className="grid h-full grid-cols-6 overflow-hidden rounded-xl bg-leo-side" aria-hidden="true">
           {frames.map((src, i) => (

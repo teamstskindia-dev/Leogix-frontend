@@ -11,6 +11,7 @@ import { hasProPlan } from '../Sidebar';
 import { Choice, FOCUS } from './Choice';
 import { Choices, GENERATE, LABEL, NOTE, PANEL, PlanPill, SELECTED, UNSELECTED, Waves } from './ImageStudio';
 import { FinishedVideo } from './FinishedVideo';
+import { PhoneVideoResult } from './PhoneVideoResult';
 import { DEFAULT_MOVEMENT, requestOf, shareImage } from './finishedImages';
 import {
   ANOTHER_TAKE,
@@ -24,6 +25,7 @@ import {
   VIDEO_LENGTHS,
   VIDEO_SIZES,
   VIDEO_SUGGESTIONS,
+  PHONE_IDEA_COUNT,
   trimTo,
   videoRequestText,
   writtenVideoPrompt,
@@ -90,8 +92,11 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({ messages, isLoading, o
   const [sent, setSent] = useState<{ prompt: string; request: VideoRequest } | null>(null);
   // "Keep browsing" hides the message over the preview; the video goes on being made
   const [isStatusHidden, setIsStatusHidden] = useState(false);
+  // Phones: "Edit prompt" shows the form again instead of the finished video
+  const [wantsForm, setWantsForm] = useState(false);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const resultsRef = useRef<HTMLElement>(null);
+  const cameraRef = useRef<HTMLDivElement>(null);
   const showResultsRef = useRef(false);
   const uploadingRef = useRef(new Set<string>());
   const removedRef = useRef(new Set<string>());
@@ -101,6 +106,10 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({ messages, isLoading, o
   const { start, end } = frames;
   // The clip goes on being made on the server when the connection drops; the page then checks on it
   const isCreating = isLoading || !!messages.at(-1)?.generatingVideo;
+  const request = messages.findLast((m) => m.role === 'user');
+  // Phones: a screen of its own while a video is made
+  const isPhoneCreating = isMobile && isCreating && !isStatusHidden && !!request;
+  const wasPhoneCreatingRef = useRef(false);
   const isUploading = !!start && !start.attachment && !start.error;
   const isBlocked = isCreating || isUploading || !!start?.error;
 
@@ -178,12 +187,14 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({ messages, isLoading, o
   const send = (how: VideoStudioProps['onGenerate'], text: string, request: VideoRequest) => {
     setSent({ prompt: text, request });
     setIsStatusHidden(false);
+    setWantsForm(false);
     showResultsRef.current = true;
     how(text, request);
   };
 
   // The latest finished video of the chat: it stays until the next one is made
   const shownVideo = finishedVideos(messages).at(-1);
+  const hasPhoneResult = isMobile && !!shownVideo;
   const shownRequest = shownVideo && requestOf(messages, shownVideo);
 
   const editVideo = (wish: string, shape?: VideoSize) => {
@@ -209,6 +220,21 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({ messages, isLoading, o
     if (window.matchMedia('(max-width: 1119px)').matches) resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [messages]);
 
+  // Phones: a camera move picked with an idea can be outside the part of the row in view
+  useEffect(() => {
+    const row = cameraRef.current;
+    const choice = row?.querySelector<HTMLElement>('[aria-checked=true]');
+    if (!isMobile || !row || !choice) return;
+    const left = choice.getBoundingClientRect().left - row.getBoundingClientRect().left;
+    if (left < 0 || left + choice.offsetWidth > row.clientWidth) row.scrollBy({ left: left - (row.clientWidth - choice.offsetWidth) / 2, behavior: 'smooth' });
+  }, [camera, isMobile, isPhoneCreating]);
+
+  // Phones: from the creating screen to the video, the error, or the page behind "Keep browsing"
+  useEffect(() => {
+    if (wasPhoneCreatingRef.current && !isPhoneCreating) resultsRef.current?.scrollIntoView({ block: 'start' });
+    wasPhoneCreatingRef.current = isPhoneCreating;
+  }, [isPhoneCreating]);
+
   const generateLabel = (
     <>
       {isCreating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkle className="h-4 w-4" />}
@@ -216,16 +242,52 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({ messages, isLoading, o
     </>
   );
 
+  const phoneHeader = (
+      <header className="relative flex h-[46px] items-center justify-between md:hidden">
+        <button type="button" onClick={hasPhoneResult && wantsForm ? () => setWantsForm(false) : onBack} aria-label="Back" className={`flex h-[46px] w-[46px] items-center justify-center rounded-2xl border border-leo-line bg-leo-card text-leo-text transition active:scale-95 ${FOCUS}`}>
+          <ChevronLeft className="h-5 w-5" />
+        </button>
+        <h1 className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap text-lg font-semibold leading-6 text-leo-text">Video studio</h1>
+        <PlanPill isPro={isPro} onUpgrade={onUpgrade} />
+      </header>
+  );
+
+  if (isPhoneCreating) {
+    return (
+      <PhoneCreating
+        header={phoneHeader}
+        prompt={writtenVideoPrompt(request.content)}
+        aspectRatio={((request.videoOptions ?? sent?.request.videoOptions)?.aspectRatio as VideoSize | undefined) ?? size}
+        video={shownVideo}
+        startFrame={request.attachments?.find((a) => a.mimeType.startsWith('image/'))}
+        onHide={() => setIsStatusHidden(true)}
+      />
+    );
+  }
+
+  const retry = sent ? () => send(onRegenerate, sent.prompt, sent.request) : undefined;
+  if (hasPhoneResult && !wantsForm) {
+    return (
+      <PhoneVideoResult
+        key={shownVideo.id}
+        header={phoneHeader}
+        video={shownVideo}
+        messages={messages}
+        isCreating={isCreating}
+        creatingPill={<CreatingPill onClick={() => setIsStatusHidden(false)} className="left-3 top-3" />}
+        recent={<RecentVideos refreshKey={isCreating} />}
+        onEdit={editVideo}
+        onRetry={retry}
+        onOpenChat={onOpenChat}
+        onEditPrompt={() => setWantsForm(true)}
+      />
+    );
+  }
+
   return (
     <div className="flex min-w-0 flex-1 flex-col md:contents">
-      <div className="min-w-0 flex-1 overflow-y-auto px-4 pb-8 pt-[max(14px,env(safe-area-inset-top))] sm:px-6 md:px-10 md:pb-12 md:pt-[25px]">
-        <header className="relative flex h-[46px] items-center justify-between md:hidden">
-          <button type="button" onClick={onBack} aria-label="Back" className={`flex h-[46px] w-[46px] items-center justify-center rounded-2xl border border-leo-line bg-leo-card text-leo-text transition active:scale-95 ${FOCUS}`}>
-            <ChevronLeft className="h-5 w-5" />
-          </button>
-          <h1 className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap text-lg font-semibold leading-6 text-leo-text">Video studio</h1>
-          <PlanPill isPro={isPro} onUpgrade={onUpgrade} />
-        </header>
+      <div className="min-w-0 flex-1 overflow-y-auto px-4 pb-6 pt-[max(14px,env(safe-area-inset-top))] sm:px-6 md:px-10 md:pb-12 md:pt-[25px]">
+        {phoneHeader}
         <header className="hidden items-center gap-3 md:flex md:h-11">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] border border-leo-line bg-leo-card text-leo-text">
             <Video className="h-[18px] w-[18px]" />
@@ -249,14 +311,17 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({ messages, isLoading, o
             }}
             className={`${PANEL} min-w-0 overflow-hidden max-md:overflow-visible max-md:rounded-none max-md:border-0 max-md:bg-transparent`}
           >
-            <div className="leo-studio relative h-24 overflow-hidden rounded-[28px] px-[18px] pt-[22px] text-white md:h-[93px] md:rounded-none md:px-[21px] md:pt-[18px]">
-              <Waves />
+            <div className="leo-studio leo-studio-video relative h-24 overflow-hidden rounded-[28px] px-[18px] pt-[22px] text-white md:h-[93px] md:rounded-none md:px-[21px] md:pt-[18px]">
+              <div className="max-md:hidden">
+                <Waves />
+              </div>
+              <PhoneWaves />
               <h2 className="relative text-2xl font-semibold leading-[30px] md:leading-8">Create a video</h2>
               <p className="relative text-base leading-6">From a prompt, a photo, or both</p>
             </div>
 
             <div className="pt-[17px] md:px-[19px] md:pb-4">
-              <label htmlFor="video-prompt" className={LABEL}>
+              <label htmlFor="video-prompt" className={`${LABEL} max-md:mb-1.5`}>
                 Prompt
               </label>
               <textarea
@@ -271,16 +336,19 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({ messages, isLoading, o
                   }
                 }}
                 placeholder="Describe what happens in the video…"
-                className="block h-[116px] w-full resize-none rounded-[20px] border border-leo-line bg-leo-card px-[15px] py-3 text-[15px] leading-[23px] text-leo-text outline-none transition-colors placeholder:text-leo-dim focus:border-leo-dim max-md:text-base md:rounded-[18px] md:bg-leo-side"
+                className="block h-[116px] w-full resize-none rounded-[20px] border border-leo-line bg-leo-card px-[15px] py-3 text-[15px] leading-[23px] text-leo-text outline-none transition-colors placeholder:text-leo-dim focus:border-leo-dim max-md:h-[122px] max-md:py-[13px] max-md:text-base md:rounded-[18px] md:bg-leo-side"
               />
 
-              <div className={`${LABEL} mt-[23px]`} id="video-frames">
+              <div className={`${LABEL} mt-[23px] max-md:mb-[7px] max-md:mt-5`} id="video-frames">
                 Frames <span className="font-normal text-leo-dim">(optional)</span>
               </div>
               <div role="group" aria-labelledby="video-frames" className="grid grid-cols-[minmax(0,1fr)_36px_minmax(0,1fr)] items-center gap-2">
                 <FrameTile label="Start frame" frame={start} isUploading={isUploading} onAdd={(file) => addFrame('start', file)} onRemove={() => removeFrame('start')} />
                 <button type="button" onClick={swapFrames} disabled={!start && !end} aria-label="Swap start and end frame" title="Swap start and end frame" className={`relative flex h-9 w-9 items-center justify-center rounded-full border border-leo-line bg-leo-text/[0.04] text-leo-text/80 transition after:absolute after:-inset-1 enabled:hover:border-leo-dim enabled:hover:text-leo-text enabled:active:scale-95 ${FOCUS}`}>
-                  <ArrowRightLeft className="h-3.5 w-3.5" />
+                  <ArrowRightLeft className="h-3.5 w-3.5 max-md:hidden" />
+                  <svg viewBox="0 0 14 14" className="h-3.5 w-3.5 md:hidden" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M2.5 4.2H12L9.8 2M11.5 9.8H2L4.2 12" />
+                  </svg>
                 </button>
                 <FrameTile label="End frame" frame={end} onAdd={(file) => addFrame('end', file)} onRemove={() => removeFrame('end')} />
               </div>
@@ -291,15 +359,15 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({ messages, isLoading, o
                 </p>
               )}
 
-              <div className="grid grid-cols-[143fr_187fr] gap-3.5">
-                <Choices label="Length" className={`${SEGMENT} grid-cols-2`}>
+              <div className="grid grid-cols-[143fr_187fr] gap-3.5 max-md:-mb-[3px] max-md:grid-cols-[157fr_189fr] max-md:gap-3">
+                <Choices label="Length" className={`${SEGMENT} grid-cols-2 max-md:mt-0.5 max-md:gap-1`}>
                   {VIDEO_LENGTHS.map((n) => (
                     <Choice key={n} checked={length === n} onSelect={() => setLength(n)} className={segmentItem(length === n)}>
                       {n} sec
                     </Choice>
                   ))}
                 </Choices>
-                <Choices label="Size" className={`${SEGMENT} grid-cols-3`}>
+                <Choices label="Size" className={`${SEGMENT} grid-cols-3 max-md:mt-0.5 max-md:gap-1`}>
                   {VIDEO_SIZES.map((s) => (
                     <Choice key={s} checked={size === s} onSelect={() => setSize(s)} className={segmentItem(size === s)}>
                       {s}
@@ -311,9 +379,14 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({ messages, isLoading, o
                 <p role="status" className={NOTE}>{length} seconds needs the Pro plan. On the Free plan your video will be {FREE_SECONDS} seconds.</p>
               )}
 
-              <Choices label="Camera" className="flex flex-wrap gap-2">
+              <Choices
+                label="Camera"
+                listRef={cameraRef}
+                // Phones: a row to swipe
+                className="leo-swipe flex gap-2 max-md:-mx-4 max-md:-mb-1 max-md:-mt-0.5 max-md:overflow-x-auto max-md:px-4 max-md:py-1 sm:max-md:-mx-6 sm:max-md:px-6 md:flex-wrap"
+              >
                 {CAMERA_MOVES.map((c) => (
-                  <Choice key={c.value} checked={camera === c.value} onSelect={() => setCamera(c.value)} className={`h-11 rounded-[14px] border px-[13px] text-[13px] ${camera === c.value ? SELECTED : UNSELECTED}`}>
+                  <Choice key={c.value} checked={camera === c.value} onSelect={() => setCamera(c.value)} className={`h-11 rounded-[14px] border px-[13px] text-[13px] max-md:shrink-0 max-md:whitespace-nowrap max-md:px-[15px] max-md:text-sm ${camera === c.value ? SELECTED : UNSELECTED}`}>
                     {c.label}
                   </Choice>
                 ))}
@@ -324,7 +397,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({ messages, isLoading, o
                 role="switch"
                 aria-checked={hasSound}
                 onClick={() => setHasSound(!hasSound)}
-                className={`mt-[18px] flex h-[46px] w-full items-center justify-between rounded-2xl border border-leo-line bg-leo-card px-3.5 text-sm font-medium text-leo-text transition-colors hover:border-leo-dim md:bg-leo-side ${FOCUS}`}
+                className={`mt-[18px] flex h-[46px] w-full items-center justify-between rounded-2xl border border-leo-line bg-leo-card px-3.5 text-sm font-medium text-leo-text transition-colors hover:border-leo-dim max-md:h-[50px] max-md:text-[15px] md:bg-leo-side ${FOCUS}`}
               >
                 Add sound
                 <span className={`flex h-[26px] w-11 items-center rounded-full p-[3px] transition-colors ${hasSound ? 'bg-leo-text' : 'bg-leo-text/20'}`} aria-hidden="true">
@@ -335,27 +408,32 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({ messages, isLoading, o
               <button type="submit" disabled={isBlocked} className={`${GENERATE} mt-[18px] hidden md:flex`}>
                 {generateLabel}
               </button>
-              {!isPro && <p className="mt-2.5 text-center text-xs leading-4 text-leo-dim">Counts toward your free plan limit</p>}
+              {!isPro && <p className="mt-2.5 text-center text-xs leading-4 text-leo-dim max-md:hidden">Counts toward your free plan limit</p>}
+
+              {(messages.length === 0 || hasPhoneResult) && <PhoneSuggestions onPick={pick} />}
             </div>
           </form>
 
           {/* ---------- Results ---------- */}
           <div className="min-w-0">
-            <Results
-              sectionRef={resultsRef}
-              messages={messages}
-              isCreating={isCreating}
-              onSuggestion={pick}
-              video={shownVideo}
-              videoRequest={shownRequest}
-              isStatusHidden={isStatusHidden}
-              onHideStatus={setIsStatusHidden}
-              onEdit={editVideo}
-              onRegenerate={regenerate}
-              onRetry={sent ? () => send(onRegenerate, sent.prompt, sent.request) : undefined}
-              onOpenChat={onOpenChat}
-            />
-            {messages.length === 0 ? <Ideas prompt={prompt} onPick={pick} /> : <RecentVideos refreshKey={isCreating} hide={shownVideo?.id} />}
+            {/* Phones, editing the prompt of a finished video: the form as it was before that video */}
+            {!hasPhoneResult && (
+              <Results
+                sectionRef={resultsRef}
+                messages={messages}
+                isCreating={isCreating}
+                onSuggestion={pick}
+                video={shownVideo}
+                videoRequest={shownRequest}
+                isStatusHidden={isStatusHidden}
+                onHideStatus={setIsStatusHidden}
+                onEdit={editVideo}
+                onRegenerate={regenerate}
+                onRetry={retry}
+                onOpenChat={onOpenChat}
+              />
+            )}
+            {messages.length === 0 || hasPhoneResult ? <Ideas isMobile={isMobile} prompt={prompt} onPick={pick} /> : <RecentVideos refreshKey={isCreating} hide={shownVideo?.id} />}
           </div>
         </div>
       </div>
@@ -370,6 +448,55 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({ messages, isLoading, o
   );
 };
 
+/** Phones: the lines and the light on the banner, as in the phone design. */
+const PhoneWaves: React.FC = () => (
+  <svg viewBox="0 0 358 96" preserveAspectRatio="none" className="absolute inset-0 h-full w-full md:hidden" fill="none" stroke="#fff" aria-hidden="true">
+    <defs>
+      <linearGradient id="video-wave" x1="0" y1="0" x2="0" y2="1">
+        <stop stopColor="#fff" stopOpacity="0.16" />
+        <stop offset="1" stopColor="#fff" stopOpacity="0" />
+      </linearGradient>
+    </defs>
+    <g fill="url(#video-wave)" stroke="none">
+      <path d="M0 23C28 4 48 13 76 29S120 39 150 42S205 60 235 75H0Z" />
+      <path d="M0 66C80 64 110 40 165 41C215 42 225 62 278 63S330 65 358 68V96H0Z" />
+      <path d="M220 51C245 32 258 20 280 20S325 27 358 24V50H220Z" />
+    </g>
+    {[
+      ['M0 23C28 4 48 13 76 29S120 39 150 42', 0.12],
+      ['M0 66C80 64 110 40 165 41C215 42 225 62 278 63S330 65 358 68', 0.18],
+      ['M88 0C130 14 175 10 215 17C280 29 300 49 358 50', 0.13],
+      ['M124 0C150 26 168 29 190 23C230 12 262 20 284 11S300 4 310 0', 0.15],
+      ['M220 51C245 32 258 20 280 20S325 27 358 24', 0.24],
+    ].map(([d, opacity]) => (
+      <path key={d} d={d as string} strokeOpacity={opacity} vectorEffect="non-scaling-stroke" />
+    ))}
+  </svg>
+);
+
+/** Phones: scenes to start from. Larger screens have them in the empty results panel. */
+const PhoneSuggestions: React.FC<{ onPick: (suggestion: VideoSuggestion) => void }> = ({ onPick }) => (
+  <div role="group" aria-labelledby="video-suggestions" className="mt-4 md:hidden">
+    <h3 id="video-suggestions" className={`${LABEL} mb-1.5!`}>
+      Or try one of these
+    </h3>
+    <div className="flex flex-col gap-2">
+      {VIDEO_SUGGESTIONS.map((s) => (
+        <button
+          key={s.prompt}
+          type="button"
+          onClick={() => onPick(s)}
+          className={`flex min-h-[58px] items-center gap-3 rounded-[18px] border border-leo-line bg-leo-card py-2 pl-2 pr-3 text-left text-sm font-medium leading-[19px] text-leo-text transition active:scale-[0.99] ${FOCUS}`}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={s.image} alt="" className="h-10 w-16 shrink-0 rounded-[10px] object-cover" />
+          <span className="min-w-0 flex-1">{s.prompt}</span>
+        </button>
+      ))}
+    </div>
+  </div>
+);
+
 /** The first or last picture of the video: an empty tile to add one, or the picture itself. */
 const FrameTile: React.FC<{ label: string; frame?: Frame; isUploading?: boolean; onAdd: (file?: File) => void; onRemove: () => void }> = ({ label, frame, isUploading, onAdd, onRemove }) => {
   const fileRef = useRef<HTMLInputElement>(null);
@@ -380,7 +507,7 @@ const FrameTile: React.FC<{ label: string; frame?: Frame; isUploading?: boolean;
         e.preventDefault();
         if (!frame) onAdd(e.dataTransfer.files[0]);
       }}
-      className="h-[92px] min-w-0"
+      className="h-[92px] min-w-0 max-md:h-[88px]"
     >
       {frame ? (
         <div className={`relative h-full overflow-hidden rounded-[18px] border ${frame.error ? 'border-rose-500' : 'border-leo-line'}`}>
@@ -558,14 +685,7 @@ const Results: React.FC<ResultsProps> = ({ sectionRef, messages, isCreating, vid
         </div>
       ) : isCreating ? (
         <div className={`${panel} bg-[#0d0a10]! p-4`}>
-          {video ? (
-            <video src={`${attachmentUrl(video.id)}#t=0.001`} muted playsInline preload="metadata" tabIndex={-1} aria-hidden="true" className="absolute inset-0 h-full w-full scale-125 object-cover blur-[36px] brightness-[0.65]" />
-          ) : startFrame ? (
-            // eslint-disable-next-line @next/next/no-img-element -- the user's own files, served by our API
-            <img src={attachmentUrl(startFrame.id)} alt="" className="absolute inset-0 h-full w-full scale-125 object-cover blur-[36px] brightness-[0.65] saturate-[1.15]" />
-          ) : (
-            <div className="leo-making absolute inset-0" aria-hidden="true" />
-          )}
+          <MakingBackdrop video={video} startFrame={startFrame} />
           {isStatusHidden ? (
             <CreatingPill onClick={() => onHideStatus(false)} className="bottom-4 left-4" />
           ) : (
@@ -647,6 +767,72 @@ const Results: React.FC<ResultsProps> = ({ sectionRef, messages, isCreating, vid
   );
 };
 
+/** What the video starts from (or the one being changed), blurred while it is made. */
+const MakingBackdrop: React.FC<{ video?: Attachment; startFrame?: Attachment }> = ({ video, startFrame }) =>
+  video ? (
+    <video src={`${attachmentUrl(video.id)}#t=0.001`} muted playsInline preload="metadata" tabIndex={-1} aria-hidden="true" className="absolute inset-0 h-full w-full scale-125 object-cover blur-[36px] brightness-[0.65]" />
+  ) : startFrame ? (
+    // eslint-disable-next-line @next/next/no-img-element -- the user's own files, served by our API
+    <img src={attachmentUrl(startFrame.id)} alt="" className="absolute inset-0 h-full w-full scale-125 object-cover blur-[36px] brightness-[0.65] saturate-[1.15]" />
+  ) : (
+    <div className="leo-making absolute inset-0" aria-hidden="true" />
+  );
+
+// Width over height
+const SHAPES: Record<VideoSize, number> = { '16:9': 16 / 9, '9:16': 9 / 16, '1:1': 1 };
+
+interface PhoneCreatingProps {
+  header: React.ReactNode;
+  prompt: string;
+  aspectRatio: VideoSize;
+  video?: Attachment;
+  startFrame?: Attachment;
+  onHide: () => void;
+}
+
+/** Phones, while a video is made: the prompt, its blurred preview and what Leo is doing. */
+const PhoneCreating: React.FC<PhoneCreatingProps> = ({ header, prompt, aspectRatio, video, startFrame, onHide }) => {
+  const [asked, setAsked] = useState(false);
+  const shape = SHAPES[aspectRatio] ?? SHAPES['16:9'];
+  return (
+    <div className="flex min-w-0 flex-1 flex-col">
+      <div className="min-w-0 flex-1 overflow-y-auto px-4 pb-6 pt-[max(14px,env(safe-area-inset-top))] sm:px-6">
+        {header}
+        <p className="mt-3.5 whitespace-pre-line text-sm leading-[20.5px] text-leo-muted [overflow-wrap:anywhere]">{prompt}</p>
+        {/* Tall shapes are narrower, so the card below stays in view */}
+        <div
+          aria-hidden="true"
+          className="relative isolate mx-auto mt-4 max-w-full overflow-hidden rounded-[20px] bg-[#0d0a10]"
+          style={{ aspectRatio: shape, width: `calc(max(46dvh, 200px) * ${shape})` }}
+        >
+          <MakingBackdrop video={video} startFrame={startFrame} />
+          {(video || startFrame) && <div className="absolute inset-0 bg-[#0b0a10]/35" />}
+        </div>
+        <section aria-label="Making your video" className="mt-4 rounded-[22px] border border-leo-line bg-leo-card px-[18px] pb-[18px] pt-4 text-center">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo-chart-transparent.png" alt="" className="mx-auto h-10 w-10 object-contain" />
+          <p role="status" className="mt-1 text-lg font-semibold leading-6 text-leo-text">Leo is making your video…</p>
+          <p className="mt-0.5 text-[13px] leading-[19px] text-leo-muted">Videos take a few minutes. We&apos;ll let you know when it&apos;s ready.</p>
+          {/* There is no progress value to show, so the bar only moves */}
+          <div role="progressbar" aria-label="Making your video" className="mt-3.5 h-1.5 overflow-hidden rounded-full bg-leo-text/10">
+            <div className="leo-progress h-full w-2/5 rounded-full bg-leo-text" />
+          </div>
+        </section>
+        {asked && <p role="status" className="mt-3 text-center text-[13px] leading-[18px] text-leo-muted">Notifications aren&apos;t available yet. You will find the video in Recent and in your Library.</p>}
+      </div>
+
+      <div className="grid shrink-0 grid-cols-2 gap-2.5 border-t border-leo-line bg-leo-bg px-4 pb-[max(24px,env(safe-area-inset-bottom))] pt-3 sm:px-6">
+        <button type="button" onClick={onHide} className={`h-[52px] rounded-[18px] border border-leo-line text-[15px] font-semibold text-leo-text transition active:scale-[0.98] ${FOCUS}`}>
+          Keep browsing
+        </button>
+        <button type="button" onClick={() => setAsked(true)} className={`h-[52px] rounded-[18px] bg-leo-text text-[15px] font-semibold text-leo-bg transition active:scale-[0.98] dark:bg-white dark:text-[#14121a] ${FOCUS}`}>
+          Notify me
+        </button>
+      </div>
+    </div>
+  );
+};
+
 const CreatingPill: React.FC<{ onClick: () => void; className: string }> = ({ onClick, className }) => (
   <button type="button" onClick={onClick} className={`absolute z-10 flex h-10 items-center gap-2 rounded-full bg-[#0b0a10]/70 px-4 text-[13px] font-medium text-[#f4f2f8] transition-colors hover:bg-[#0b0a10]/90 ${FOCUS} ${className}`}>
     <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -680,32 +866,37 @@ const MakingCard: React.FC<{ onHide: () => void }> = ({ onHide }) => {
 };
 
 /** "Need an idea?": scenes by category; one fills in its prompt and camera move. */
-const Ideas: React.FC<{ prompt: string; onPick: (idea: VideoSuggestion) => void }> = ({ prompt, onPick }) => {
+const Ideas: React.FC<{ isMobile: boolean; prompt: string; onPick: (idea: VideoSuggestion) => void }> = ({ isMobile, prompt, onPick }) => {
   const [filter, setFilter] = useState<VideoIdeaFilter>('All');
   const [showMore, setShowMore] = useState(false);
   const matches = (idea: { category: string }) => filter === 'All' || idea.category === filter;
-  const more = MORE_VIDEO_IDEAS.filter(matches);
-  const shown = [...VIDEO_IDEAS.filter(matches), ...(showMore ? more : [])];
+  // Phones start with fewer, the others come with "Show more ideas"
+  const all = [...VIDEO_IDEAS, ...MORE_VIDEO_IDEAS].filter(matches);
+  const first = isMobile ? all.slice(0, PHONE_IDEA_COUNT) : VIDEO_IDEAS.filter(matches);
+  const more = isMobile ? all.slice(PHONE_IDEA_COUNT) : MORE_VIDEO_IDEAS.filter(matches);
+  const shown = [...first, ...(showMore ? more : [])];
   return (
     <section aria-labelledby="video-ideas" className="@container md:mt-[25px]">
       <h2 id="video-ideas" className="text-base font-semibold leading-6 text-leo-text md:text-xl md:leading-6">
         Need an idea?
       </h2>
-      <p className="mt-0.5 text-sm leading-5 text-leo-dim md:text-base md:leading-[22px]">Tap one to use its prompt and camera move. New ideas are added by the Leogix team.</p>
-      <div role="group" aria-label="Filter ideas" className="leo-swipe -mx-4 mt-2 flex gap-1.5 overflow-x-auto px-4 py-0.5 sm:-mx-6 sm:px-6 md:mx-0 md:mt-[11px] md:flex-wrap md:px-0">
+      <p className="mt-px text-[13px] leading-5 text-leo-dim md:mt-0.5 md:text-base md:leading-[22px]">
+        {isMobile ? 'Tap one to use its prompt and camera move.' : 'Tap one to use its prompt and camera move. New ideas are added by the Leogix team.'}
+      </p>
+      <div role="group" aria-label="Filter ideas" className="leo-swipe -mx-4 mt-[3px] flex gap-1.5 overflow-x-auto px-4 py-1 sm:-mx-6 sm:px-6 md:mx-0 md:mt-[11px] md:py-0.5 md:flex-wrap md:px-0">
         {VIDEO_IDEA_FILTERS.map((name) => (
           <button
             key={name}
             type="button"
             onClick={() => setFilter(name)}
             aria-pressed={filter === name}
-            className={`h-10 shrink-0 whitespace-nowrap rounded-full border px-3.5 text-[13px] font-medium transition active:scale-[0.97] md:h-[38px] ${FOCUS} ${filter === name ? SELECTED : UNSELECTED}`}
+            className={`relative h-9 shrink-0 whitespace-nowrap rounded-full border px-3.5 text-[13px] font-medium transition active:scale-[0.97] max-md:after:absolute max-md:after:-inset-y-[5px] max-md:after:inset-x-0 md:h-[38px] ${FOCUS} ${filter === name ? SELECTED : UNSELECTED}`}
           >
             {name}
           </button>
         ))}
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-[11px] @[480px]:grid-cols-3 @[640px]:grid-cols-4 max-md:grid-cols-2!">
+      <div className="mt-2 grid grid-cols-2 gap-2.5 md:mt-3 md:gap-x-3 md:gap-y-[11px] @[480px]:grid-cols-3 @[640px]:grid-cols-4 max-md:grid-cols-2!">
         {shown.map((idea) => {
           const isPicked = prompt === idea.prompt;
           return (
@@ -715,7 +906,7 @@ const Ideas: React.FC<{ prompt: string; onPick: (idea: VideoSuggestion) => void 
               onClick={() => onPick(idea)}
               aria-pressed={isPicked}
               aria-label={`${idea.title}: use this idea`}
-              className={`group relative aspect-[166/104] overflow-hidden rounded-[18px] bg-leo-card text-left ring-offset-2 ring-offset-leo-bg transition active:scale-[0.98] ${FOCUS} ${isPicked ? 'ring-2 ring-leo-text' : ''}`}
+              className={`group relative aspect-[174/109] md:aspect-[166/104] overflow-hidden rounded-[18px] bg-leo-card text-left ring-offset-2 ring-offset-leo-bg transition active:scale-[0.98] ${FOCUS} ${isPicked ? 'ring-2 ring-leo-text' : ''}`}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={idea.image} alt="" loading="lazy" className={`h-full w-full object-cover transition-transform duration-300 group-hover:scale-105 ${idea.imageClass ?? ''}`} />
@@ -729,7 +920,7 @@ const Ideas: React.FC<{ prompt: string; onPick: (idea: VideoSuggestion) => void 
         })}
       </div>
       {more.length > 0 && (
-        <button type="button" onClick={() => setShowMore(!showMore)} aria-expanded={showMore} className={`mx-auto mt-4 flex h-12 items-center rounded-2xl border border-leo-line bg-leo-card px-[18px] text-sm font-medium text-leo-text transition hover:border-leo-dim hover:bg-leo-text/5 active:scale-[0.98] max-md:w-full max-md:justify-center md:h-11 ${FOCUS}`}>
+        <button type="button" onClick={() => setShowMore(!showMore)} aria-expanded={showMore} className={`mx-auto mt-3 flex h-12 items-center rounded-2xl md:mt-4 border border-leo-line bg-leo-card px-[18px] text-sm font-medium text-leo-text transition hover:border-leo-dim hover:bg-leo-text/5 active:scale-[0.98] max-md:w-full max-md:justify-center md:h-11 ${FOCUS}`}>
           {showMore ? 'Show fewer ideas' : 'Show more ideas'}
         </button>
       )}
@@ -764,11 +955,11 @@ const RecentVideos: React.FC<{ refreshKey: boolean; hide?: string }> = ({ refres
   const shown = items.filter((item) => item.id !== hide).slice(0, 4);
   if (!shown.length) return null;
   return (
-    <section aria-labelledby="video-recent" className="@container mt-[22px]">
+    <section aria-labelledby="video-recent" className="@container mt-[22px] max-md:mt-[18px]">
       <h2 id="video-recent" className="text-base font-semibold leading-6 text-leo-text">
         Your recent videos
       </h2>
-      <div className="mt-2 grid grid-cols-2 gap-3 @[480px]:grid-cols-4">
+      <div className="mt-2 grid grid-cols-2 gap-3 max-md:mt-1.5 max-md:gap-x-2.5 max-md:gap-y-[7px] md:@[480px]:grid-cols-4">
         {shown.map((item) => (
           <RecentVideo key={item.id} item={item} onPlay={() => setPlaying(item)} />
         ))}
@@ -783,7 +974,7 @@ const RecentVideo: React.FC<{ item: SavedVideo; onPlay: () => void }> = ({ item,
   const [seconds, setSeconds] = useState<number | null>(null);
   return (
     <button type="button" onClick={onPlay} title={videoTitle(item)} aria-label={`Play ${videoTitle(item)}`} className={`group block min-w-0 rounded-[18px] text-left ${FOCUS}`}>
-      <span className="relative block aspect-[166/94] overflow-hidden rounded-[18px] bg-leo-card">
+      <span className="relative block aspect-[166/94] overflow-hidden rounded-[18px] bg-leo-card max-md:aspect-[174/98] max-md:rounded-2xl">
         <video
           src={`${attachmentUrl(item.id)}#t=0.1`}
           preload="metadata"
@@ -793,12 +984,12 @@ const RecentVideo: React.FC<{ item: SavedVideo; onPlay: () => void }> = ({ item,
           onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && setSeconds(Math.max(1, Math.round(e.currentTarget.duration)))}
           className="pointer-events-none h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
         />
-        <span className="absolute bottom-2 right-2 flex h-[22px] items-center gap-1.5 rounded-full bg-[#0b0a10]/70 px-2 text-[11px] font-semibold text-white">
-          <Play className="h-2 w-2 fill-current" aria-hidden="true" />
+        <span className="absolute bottom-2 right-2 flex h-[22px] items-center gap-1.5 rounded-full bg-[#0b0a10]/70 px-2 text-[11px] font-semibold text-white max-md:bottom-1.5 max-md:right-1.5 max-md:h-5 max-md:px-[7px]">
+          <Play className="h-2 w-2 fill-current max-md:hidden" aria-hidden="true" />
           {seconds !== null && `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`}
         </span>
       </span>
-      <span className="mt-2 block truncate text-[13px] font-medium leading-[18px] text-leo-text">{videoTitle(item)}</span>
+      <span className="mt-2 block truncate text-[13px] max-md:mt-1.5 font-medium leading-[18px] text-leo-text">{videoTitle(item)}</span>
     </button>
   );
 };

@@ -88,6 +88,9 @@ export const VIDEO_IDEAS: VideoIdea[] = [
   { title: 'Squirrel close-up', duration: '0:05', category: 'Places & nature', camera: 'static', image: '/home/squirrel.webp', prompt: 'Close-up of a squirrel on a mossy stump nibbling a mushroom, soft green forest light' },
 ];
 
+// Phones show this many before "Show more ideas"
+export const PHONE_IDEA_COUNT = 8;
+
 /** Behind "Show more ideas". */
 export const MORE_VIDEO_IDEAS: VideoIdea[] = [
   { title: 'Lab portrait', duration: '0:05', category: 'People', camera: 'push', image: '/home/engineer.webp', imageClass: 'object-[50%_12%]', prompt: 'A smiling engineer in a beige blazer crosses their arms in a bright robotics lab, robots moving behind them' },

@@ -79,4 +79,23 @@ The studio (`/?view=video`) sends its videos through the existing `POST /ai/chat
 | Trim | The end can be cut at a whole second: sent as a message in the video's chat, where Leo cuts his last video ("keep only its first 3 seconds") and gives a new one. The start handle can be moved and the kept part played, but a cut start can't be applied, and a note says so. The pictures in the timeline are read from the video in the browser | A trim request with a start and an end, in parts of a second |
 | Regenerate on a finished video | Sent as a new message in the same chat, so the current video stays until the new one is there (`regenerate: true` deletes the old reply and its video at once). A video that is itself a change gets another take of the video, because the same change would be made twice. "Try again" after a failure still uses `regenerate: true` | Delete the old reply only once the new one is made |
 | Your recent videos: duration | Read by the browser from each video file | Optional: the duration in `GET /uploads/library`, and a thumbnail picture |
-| Phones | Same state and request. The design has no phone screen for it, so it follows the image studio's: Generate at the bottom, and the empty results panel left out | None |
+
+### Video studio on phones
+
+The phone layout uses the same state, uploads and request as the desktop one. It adds no backend needs beyond the table above.
+
+| UI element | What it does today | Backend needed |
+| --- | --- | --- |
+| Generate button ("Generate 10-second video") | Shows the length picked. On the Free plan the video is 5 seconds, and the note under Length says so | As in Length 10 sec |
+| Or try one of these | The three suggestions of the empty results panel, below the form. Hidden once a video is asked for | None |
+| Need an idea | Shows the 8 ideas of the phone design first (`PHONE_IDEA_COUNT` in `videoContent.ts`), the others behind Show more ideas | As in Need an idea |
+| "Counts toward your free plan limit" | Left out (it isn't in the phone design) | None |
+| Creating: progress bar | Moves without a percentage. It never shows how far the video is | As in Progress bar |
+| Creating: Notify me, "We'll let you know when it's ready" | The button says notifications aren't available yet, and where the video will be. Nothing is sent when it is ready | As in Notify me |
+| Creating: Keep browsing | Goes back to the studio page with a "Creating…" button that reopens the screen. The video goes on being made, also when the studio is left | None |
+| Finished video: Extend 5 sec, Variations, Make vertical, Change it in words | Work as on larger screens: sent as messages in the video's chat. The current video stays until the new one is there | As in the table above |
+| Finished video: Trim | Works for the end, at a whole second. The start handle moves, but a cut start can't be applied, and a note says so | As in Trim |
+| Finished video: Your recent videos | The 4 newest videos of the library, the current one included. The length is read from each file, and the title is its chat's | As in Your recent videos: duration |
+| Finished video: Regenerate, sound button, Open chat | Not on this screen (they aren't in the design). Variations makes another take, the phone's own buttons set the volume, and the chat is in Recent | None |
+| Finished video: Share | Kept at the end of the row of actions, after the three of the design | None |
+| Finished video: Edit prompt | Opens the form again. It shows what the form still holds, not the prompt of this video, so it can be empty (for example for a video made from a photo only). Generate from there starts a new video in a new chat; "Change it in words" is the way to change this one | None, a frontend fix that waits for a decision: read the prompt from the video's own request, and send the change in the same chat |
